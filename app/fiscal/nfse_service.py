@@ -60,6 +60,10 @@ from app.fiscal.providers.sefin_nacional_mtls import (
 from app.fiscal.providers.sefin_nacional_config import (
     obter_configuracao_sefin,
 )
+from app.fiscal.providers.sefin_nacional_parametrizacao import (
+    ValidacaoConvenioSefinInvalida,
+    executar_consulta_convenio_http,
+)
 
 
 from app.fiscal.providers.base import STATUS_TRANSMISSAO_NFSE_VALIDOS
@@ -1823,6 +1827,63 @@ def precheck_transmissao_sefin(
                 "conteudo"
             ]
         ),
+    }
+
+
+def verificar_convenio_sefin_operacional(*, documento, ordem_servico, configuracao):
+    status = str(getattr(documento, 'status', '') or '').strip().upper()
+    if status != 'PENDENTE_ENVIO':
+        raise TransicaoStatusNfseInvalida('Documento NFS-e nao esta em PENDENTE_ENVIO.')
+
+    provider_documento = normalizar_codigo_provider(getattr(documento, 'provider', None))
+    provider_configuracao = normalizar_codigo_provider(getattr(configuracao, 'provider', None))
+    if provider_documento != 'SEFIN_NACIONAL' or provider_configuracao != 'SEFIN_NACIONAL':
+        raise TransmissaoNfseInvalida('Verificacao de convenio disponivel somente para SEFIN_NACIONAL.')
+
+    ambiente = str(getattr(configuracao, 'ambiente', '') or '').strip().upper()
+    ambiente_documento = str(getattr(documento, 'ambiente', '') or '').strip().upper()
+    if ambiente != 'HOMOLOGACAO' or ambiente_documento != ambiente:
+        raise TransmissaoNfseInvalida('Verificacao operacional de convenio permitida somente em HOMOLOGACAO.')
+
+    reconstruir_payload_sefin_para_envio(
+        documento=documento,
+        ordem_servico=ordem_servico,
+        configuracao=configuracao,
+    )
+
+    try:
+        material_certificado = carregar_certificado_a1_do_ambiente()
+    except CertificadoA1Invalido as exc:
+        raise TransmissaoNfseInvalida(
+            f'Certificado A1 indisponivel ou invalido: {exc}'
+        ) from exc
+
+    configuracao_sefin = obter_configuracao_sefin(ambiente)
+    codigo_municipio = str(configuracao_sefin['codigo_municipio'] or '').strip()
+
+    try:
+        resultado_convenio = executar_consulta_convenio_http(
+            ambiente=ambiente,
+            codigo_municipio=codigo_municipio,
+            material_certificado=material_certificado,
+        )
+    except ValidacaoConvenioSefinInvalida as exc:
+        resultado_erro = getattr(exc, 'resultado_convenio', None)
+        mensagem = str(getattr(resultado_erro, 'mensagem', '') or exc).strip()
+        raise TransmissaoNfseInvalida(
+            'HOMOLOGACAO SEFIN BLOQUEADA: municipio sem convenio ativo na Producao Restrita da NFS-e Nacional. ' + mensagem
+        ) from exc
+
+    return {
+        'ok': True,
+        'provider': 'SEFIN_NACIONAL',
+        'ambiente': ambiente,
+        'codigo_municipio': codigo_municipio,
+        'convenio_ativo': bool(getattr(resultado_convenio, 'ativo', False)),
+        'mensagem': getattr(resultado_convenio, 'mensagem', None),
+        'metodo': 'GET',
+        'post_executado': False,
+        'transmissao_executada': False,
     }
 
 

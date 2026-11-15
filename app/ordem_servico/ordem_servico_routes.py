@@ -10,7 +10,7 @@ Autor: JSP Soluções
 Data: 2025
 """
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, make_response, current_app, abort
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, make_response, current_app, abort, session
 from flask_login import current_user, login_required
 from app.extensoes import db
 from app.ordem_servico.ordem_servico_model import (
@@ -21,6 +21,8 @@ from app.colaborador.colaborador_model import OrdemServicoColaborador, Colaborad
 from app.produto.produto_model import Produto
 from decimal import Decimal
 import decimal
+import hmac
+import secrets
 import os
 import base64
 from datetime import datetime as dt, datetime, time, date, timedelta
@@ -2231,6 +2233,151 @@ def precheck_nfse_parcela_transmissao(id, parcela_id):
         flash(
             (
                 'Erro inesperado no pre-check NFS-e. '
+                'Nenhuma NFS-e foi transmitida.'
+            ),
+            'danger',
+        )
+
+    return redirect(
+        url_for(
+            'ordem_servico.visualizar',
+            id=id,
+        )
+    )
+
+
+_CSRF_CONVENIO_SEFIN_SESSAO = "_csrf_convenio_sefin"
+
+
+def _gerar_csrf_convenio_sefin():
+    token = session.get(_CSRF_CONVENIO_SEFIN_SESSAO)
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session[_CSRF_CONVENIO_SEFIN_SESSAO] = token
+    return token
+
+
+@ordem_servico_bp.context_processor
+def _contexto_csrf_convenio_sefin():
+    return {"csrf_convenio_sefin": _gerar_csrf_convenio_sefin}
+
+
+@ordem_servico_bp.route(
+    '/<int:id>/fiscal/parcela/<int:parcela_id>/verificar-convenio-sefin',
+    methods=['POST'],
+)
+@login_required
+def verificar_convenio_sefin_parcela(id, parcela_id):
+    """Verifica o convenio SEFIN em homologacao sem transmitir NFS-e."""
+    if getattr(current_user, 'tipo_usuario', None) != 'admin':
+        flash(
+            'Acesso fiscal restrito a administradores.',
+            'danger',
+        )
+        return redirect(
+            url_for(
+                'ordem_servico.visualizar',
+                id=id,
+            )
+        )
+
+    esperado = session.get(_CSRF_CONVENIO_SEFIN_SESSAO, "")
+    recebido = request.form.get("csrf_token_convenio_sefin", "")
+    if not esperado or not recebido.isascii() or not hmac.compare_digest(esperado, recebido):
+        abort(400, description="Token CSRF inválido.")
+
+    from app.fiscal.configuracao_fiscal_model import ConfiguracaoFiscal
+    from app.fiscal.nfse_documento_model import NfseDocumento
+    from app.fiscal.nfse_service import (
+        TransicaoStatusNfseInvalida,
+        TransmissaoNfseInvalida,
+        verificar_convenio_sefin_operacional,
+    )
+
+    ordem = OrdemServico.query.filter_by(
+        id=id,
+        ativo=True,
+    ).first()
+
+    documento = NfseDocumento.query.filter_by(
+        ordem_servico_id=id,
+        ordem_servico_parcela_id=parcela_id,
+        ativo=True,
+    ).first()
+
+    if ordem is None or documento is None:
+        flash(
+            'OS ou documento fiscal nao encontrado.',
+            'danger',
+        )
+        return redirect(
+            url_for(
+                'ordem_servico.visualizar',
+                id=id,
+            )
+        )
+
+    configuracao = db.session.get(
+        ConfiguracaoFiscal,
+        documento.configuracao_fiscal_id,
+    )
+
+    if configuracao is None:
+        flash(
+            'Configuracao fiscal nao encontrada.',
+            'danger',
+        )
+        return redirect(
+            url_for(
+                'ordem_servico.visualizar',
+                id=id,
+            )
+        )
+
+    try:
+        resultado = verificar_convenio_sefin_operacional(
+            documento=documento,
+            ordem_servico=ordem,
+            configuracao=configuracao,
+        )
+
+        flash(
+            (
+                'CONVENIO SEFIN OK EM HOMOLOGACAO. '
+                f'Municipio IBGE {resultado["codigo_municipio"]}. '
+                'Consulta GET concluida. '
+                'Nenhuma NFS-e foi transmitida.'
+            ),
+            'success',
+        )
+
+    except (
+        TransmissaoNfseInvalida,
+        TransicaoStatusNfseInvalida,
+    ) as exc:
+        mensagem_erro = str(exc)
+        if not mensagem_erro.startswith('HOMOLOGACAO SEFIN BLOQUEADA'):
+            mensagem_erro = (
+                'HOMOLOGACAO SEFIN BLOQUEADA: '
+                + mensagem_erro
+            )
+
+        flash(
+            mensagem_erro + ' Nenhuma NFS-e foi transmitida.',
+            'danger',
+        )
+
+    except Exception:
+        current_app.logger.exception(
+            'Erro inesperado na verificacao de convenio SEFIN '
+            'da parcela %s da OS %s',
+            parcela_id,
+            id,
+        )
+
+        flash(
+            (
+                'Erro inesperado na verificacao de convenio SEFIN. '
                 'Nenhuma NFS-e foi transmitida.'
             ),
             'danger',
