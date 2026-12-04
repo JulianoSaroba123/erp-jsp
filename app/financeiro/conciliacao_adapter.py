@@ -160,6 +160,60 @@ def _finalizar_baixas_proposta(
             )
 
 
+def _baixar_os_sem_parcelas(session, extrato, lancamento, usuario=None):
+    """Quita um unico recebivel de OS sem parcelas; nao cria novo credito.
+
+    Chamado apenas apos a alocacao integral validada pelo motor N:N.
+    Qualquer ambiguidade aborta a mesma transacao de conciliacao.
+    """
+    from app.ordem_servico.ordem_servico_model import (
+        OrdemServico, OrdemServicoParcela,
+    )
+
+    ordem = (session.query(OrdemServico)
+             .filter_by(id=lancamento.ordem_servico_id, ativo=True)
+             .populate_existing().with_for_update().one_or_none())
+    if ordem is None or str(ordem.status or "").strip().lower() in {
+        "cancelada", "cancelado",
+    }:
+        raise ConciliacaoInvalida("OS inexistente, inativa ou cancelada.")
+    if str(ordem.tipo_os or "").strip().lower() == "operacional":
+        raise ConciliacaoInvalida("OS operacional exige revisao financeira.")
+
+    # Mesmo uma parcela historica impede presumir que o titulo e unico.
+    parcelas = (session.query(OrdemServicoParcela)
+                .filter_by(ordem_servico_id=ordem.id)
+                .order_by(OrdemServicoParcela.id).with_for_update().all())
+    if parcelas:
+        raise ConciliacaoInvalida("OS possui parcelas; vinculo explicito obrigatorio.")
+    if lancamento.proposta_id or lancamento.proposta_parcela_id or lancamento.pedido_id:
+        raise ConciliacaoInvalida("Recebivel com origens comerciais sobrepostas.")
+    titulos = (session.query(LancamentoFinanceiro)
+               .filter_by(ordem_servico_id=ordem.id, ativo=True)
+               .filter(LancamentoFinanceiro.tipo.in_(tuple(sorted(_TIPOS_RECEBIVEIS))))
+               .order_by(LancamentoFinanceiro.id).with_for_update().all())
+    if len(titulos) != 1 or titulos[0].id != lancamento.id:
+        raise ConciliacaoInvalida("OS sem parcelas possui recebiveis ambiguos.")
+    valor = _dinheiro(lancamento.valor)
+    if valor <= 0 or valor != _dinheiro(ordem.valor_total):
+        raise ConciliacaoInvalida("Valor do recebivel difere do total da OS.")
+    if lancamento.status == "pendente":
+        if lancamento.data_pagamento is not None or extrato.data_movimento is None:
+            raise ConciliacaoInvalida("Data de recebimento inconsistente.")
+        lancamento.sem_movimentacao_bancaria = True
+        lancamento.status = "recebido"
+        lancamento.data_pagamento = extrato.data_movimento
+        lancamento.conta_bancaria_id = extrato.conta_bancaria_id
+        if usuario:
+            lancamento.usuario_editor = str(usuario)
+    elif lancamento.status == "recebido" and lancamento.data_pagamento is not None:
+        # Preserva o fato financeiro ja registrado, sem novo delta bancario.
+        pass
+    else:
+        raise ConciliacaoInvalida("Status financeiro incompatível com a baixa da OS.")
+    ordem.status_pagamento = "pago"
+
+
 def _finalizar_baixas_os(
     *,
     session,
@@ -177,7 +231,10 @@ def _finalizar_baixas_os(
         lancamento = lancamentos.get(alocacao.lancamento_id)
         if (
             lancamento is None
-            or not getattr(lancamento, "ordem_servico_parcela_id", None)
+            or not (
+                getattr(lancamento, "ordem_servico_parcela_id", None)
+                or getattr(lancamento, "ordem_servico_id", None)
+            )
             or str(getattr(lancamento, "origem", "") or "").upper() != "ORDEM_SERVICO"
         ):
             continue
@@ -193,6 +250,9 @@ def _finalizar_baixas_os(
         ) + _dinheiro(alocacao.valor)
         if total_depois != abs(_dinheiro(lancamento.valor)):
             # Recebimento parcial não quita a parcela.
+            continue
+        if not getattr(lancamento, "ordem_servico_parcela_id", None):
+            _baixar_os_sem_parcelas(session, extrato, lancamento, usuario)
             continue
         if lancamento.status == "pendente":
             # O crédito importado já existe: proibir segundo delta de saldo.
