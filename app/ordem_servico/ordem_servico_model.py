@@ -1014,3 +1014,7 @@ class ReconhecimentoReceitaOS(BaseModel):
     motivo_estorno = db.Column(db.Text)
     data_estorno = db.Column(db.DateTime)
     ordem_servico = db.relationship('OrdemServico', backref='etapas_receita')
+
+
+# Smart Finance: registrar protecoes ORM apos definir os models.
+from app.ordem_servico import receita_protecao_contratual  # noqa: E402,F401

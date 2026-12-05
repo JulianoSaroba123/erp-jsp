@@ -102,9 +102,11 @@ def estornar_etapa(*, os_id, etapa_id, usuario, motivo):
              .populate_existing().with_for_update().one_or_none())
     if etapa is None or not etapa.ativo:
         raise ReceitaEtapaInvalida('Etapa inexistente, incompatível ou já estornada.')
-    etapa.ativo = False
-    etapa.usuario_estorno = usuario
-    etapa.motivo_estorno = motivo
-    etapa.data_estorno = datetime.now(timezone.utc).replace(tzinfo=None)
-    db.session.flush()
+    from app.ordem_servico.receita_protecao_contratual import _autorizar_estorno
+    with _autorizar_estorno(db.session(), etapa):
+        etapa.ativo = False
+        etapa.usuario_estorno = usuario
+        etapa.motivo_estorno = motivo
+        etapa.data_estorno = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.session.flush()
     return etapa
