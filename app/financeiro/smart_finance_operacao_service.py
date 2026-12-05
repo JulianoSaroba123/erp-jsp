@@ -138,6 +138,46 @@ def candidatos_exatos(e):
         .order_by(L.data_vencimento.desc(), L.id.desc()))
 
 
+def categorias_aprovacao(e):
+    """Catálogo ativo por natureza e classificações legadas ativas.
+
+    Cadastro prevalece: categoria cadastrada inativa não reaparece via
+    histórico; subcategorias cadastradas exigem vínculo ao pai ativo.
+    Nenhuma categoria nova é criada durante a aprovação.
+    """
+    from app.financeiro.financeiro_model import CategoriaFinanceira as Cat
+    tipos, _ = _tipos(e)
+    catalogo = Cat.query.filter(Cat.tipo.in_(tipos)).order_by(Cat.id).all()
+    pais = [c for c in catalogo if c.categoria_pai_id is None]
+    cadastradas = {_texto(c.nome) for c in pais}
+    opcoes = {}
+    for c in pais:
+        nome = str(c.nome or '').strip()
+        if not c.ativo or not nome or _especial(nome):
+            continue
+        filhos = {str(f.nome).strip() for f in catalogo
+                  if f.ativo and f.categoria_pai_id == c.id and f.nome and str(f.nome).strip() and not _especial(f.nome)}
+        opcoes.setdefault(nome, set()).update(filhos)
+    for cat, sub in (db.session.query(L.categoria, L.subcategoria)
+                     .filter(L.ativo.is_(True), func.lower(func.trim(L.tipo)).in_(tipos),
+                             L.categoria.isnot(None)).distinct().all()):
+        cat, sub = str(cat or '').strip(), str(sub or '').strip()
+        if not cat or _texto(cat) in cadastradas or _especial(cat, sub):
+            continue
+        opcoes.setdefault(cat, set())
+        if sub:
+            opcoes[cat].add(sub)
+    return {k: sorted(v, key=str.casefold) for k,v in sorted(opcoes.items(), key=lambda item: item[0].casefold())}
+
+
+def descricao_bancaria(e):
+    desc = str(e.descricao or '').strip()
+    doc = str(e.documento or '').strip()
+    if doc and _texto(doc) not in _texto(desc):
+        desc = f'{desc} - {doc}'
+    return desc[:255]
+
+
 def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=None,
                       descricao='', categoria='', subcategoria='', conferido=False):
     """Conciliação integral de um extrato, com commit único e repetição segura."""
@@ -186,6 +226,9 @@ def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=No
                 raise ConciliacaoInvalida('Movimento especial: utilize o fluxo existente.')
             if candidatos_exatos(e).first() is not None:
                 raise ConciliacaoInvalida('Existe título de valor compatível. Confira antes de criar.')
+            opcoes = categorias_aprovacao(e)
+            if categoria not in opcoes or (subcategoria and subcategoria not in opcoes[categoria]):
+                raise ConciliacaoInvalida('Selecione categoria e subcategoria válidas para este movimento.')
             l = L(descricao=descricao, categoria=categoria, subcategoria=subcategoria or None,
                   valor=e.valor, tipo=tipos[0], status=quitado, data_lancamento=e.data_movimento,
                   data_pagamento=e.data_movimento, conta_bancaria_id=e.conta_bancaria_id,

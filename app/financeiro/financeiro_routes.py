@@ -1651,7 +1651,8 @@ def conciliacao_bancaria():
                              conta_selecionada=conta_selecionada,
                              extratos_pendentes=extratos_pendentes,
                              lancamentos_pendentes=lancamentos_pendentes,
-                             sugestoes_ocultas=sugestoes_ocultas)
+                             sugestoes_ocultas=sugestoes_ocultas,
+                             smart_finance_disponivel=_smart_finance_previa_disponivel())
     
     except Exception as e:
         flash(f'Erro ao carregar conciliação: {str(e)}', 'danger')
@@ -1770,7 +1771,7 @@ def smart_finance_importar():
 def smart_finance_revisar():
     from flask import make_response
     from app.financeiro.financeiro_model import ExtratoBancario as E, ConciliacaoBancariaItem as I
-    from app.financeiro.smart_finance_operacao_service import aprovar_movimento, assinatura_extrato, candidatos_exatos
+    from app.financeiro.smart_finance_operacao_service import aprovar_movimento, assinatura_extrato, candidatos_exatos, categorias_aprovacao, descricao_bancaria
     from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
     from app.financeiro.conciliacao_service import ConciliacaoInvalida
     from sqlalchemy.exc import IntegrityError
@@ -1832,7 +1833,9 @@ def smart_finance_revisar():
         session['_csrf_smart_finance_previa'] = token
     resposta = make_response(render_template('financeiro/conciliacao_bancaria/smart_finance_revisar.html',
         conta=conta, extrato=e, candidatos=candidatos, sugestao=sugestao, bloqueado=bloqueado,
-        fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token))
+        fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token,
+        categorias_sf=categorias_aprovacao(e) if e and not bloqueado else {},
+        descricao_padrao=descricao_bancaria(e) if e else ""))
     resposta.headers['Cache-Control'] = 'no-store, private'
     return resposta
 

@@ -28,6 +28,17 @@ ARQUIVO = b'data,descricao,documento,valor,tipo\n05/12/2026,Pix enviado,Posto Sk
 IMPORTAR = PATH + '/importar'
 REVISAR = PATH + '/revisar'
 
+@pytest.fixture(autouse=True)
+def _catalogo_sf_teste(caso_jumirim_ficticio):
+    from app.financeiro.financeiro_model import CategoriaFinanceira as Cat
+    app, _ = caso_jumirim_ficticio
+    with app.app_context():
+        c = Cat(nome='Combustível', tipo='despesa', ativo=True)
+        db.session.add(c); db.session.flush()
+        db.session.add(Cat(nome='Veículos', tipo='despesa', categoria_pai_id=c.id, ativo=True))
+        db.session.commit()
+
+
 
 def _novo_extrato(conta, valor='21.00'):
     e = E(conta_bancaria_id=conta, data_movimento=date(2026, 12, 5), descricao='Pix enviado',
@@ -215,3 +226,34 @@ def test_especiais_exigem_fluxo_existente(caso_jumirim_ficticio):
         assert db.session.get(L, tid).status == 'pendente'
         assert I.query.count() == antes[1]
         assert HistoricoFinanceiro.query.count() == antes[2]
+
+
+@pytest.mark.parametrize('banco_pr46', ['sqlite', 'postgres'], indirect=True)
+def test_acabamento_catalogo_e_botao(caso_jumirim_ficticio):
+    from app.financeiro.financeiro_model import CategoriaFinanceira as Cat
+    app, ids = caso_jumirim_ficticio
+    app.config.update(SMART_FINANCE_PREVIA_UI=True, SMART_FINANCE_APROVACAO_UI=True)
+    with app.app_context():
+        conta = ids['conta']
+        e = _novo_extrato(conta); eid = e.id; params = _params(e)
+        c = Cat(nome='Receita exclusiva', tipo='receita', ativo=True)
+        db.session.add(c); db.session.commit()
+        assert sf.categorias_aprovacao(e)['Combustível'] == ['Veículos']
+        assert 'Receita exclusiva' not in sf.categorias_aprovacao(e)
+        n = L.query.count()
+        with pytest.raises(ConciliacaoInvalida, match='categoria e subcategoria'):
+            sf.aprovar_movimento(eid, 'teste', **{**params, 'categoria':'Categoria inventada'})
+        with pytest.raises(ConciliacaoInvalida, match='categoria e subcategoria'):
+            sf.aprovar_movimento(eid, 'teste', **{**params, 'subcategoria':'Subcategoria inventada'})
+        assert L.query.count() == n and not db.session.get(E,eid).conciliado
+    with app.app_context():
+        client = app.test_client(); login(client, 'admin_pr46')
+        r = client.get('/financeiro/conciliacao-bancaria?conta_id='+str(conta))
+        assert r.status_code == 200 and b'/smart-finance?conta_id=' in r.data
+        r = client.get(REVISAR + f'?conta_id={conta}&extrato_id={eid}')
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200 and 'id="sf-categoria"' in html and 'Combustível' in html
+        assert 'Pix enviado - Posto Skay' in html
+        app.config['SMART_FINANCE_PREVIA_UI'] = False
+        r = client.get('/financeiro/conciliacao-bancaria?conta_id='+str(conta))
+        assert r.status_code == 200 and b'/smart-finance?conta_id=' not in r.data

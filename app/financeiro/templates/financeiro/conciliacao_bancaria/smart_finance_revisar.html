@@ -22,11 +22,28 @@
         <form method="POST" action="{{ url_for('financeiro.smart_finance_revisar') }}" class="row g-3">
           <input type="hidden" name="conta_id" value="{{ conta.id }}"><input type="hidden" name="extrato_id" value="{{ extrato.id }}"><input type="hidden" name="csrf_smart_finance" value="{{ csrf_smart_finance }}"><input type="hidden" name="acao" value="criar">
           <div class="col-12"><div class="alert alert-light border mb-0">{% if sugestao and sugestao.status == 'sugerida' %}Sugestão por histórico: {{ sugestao.ocorrencias }} registro(s). Confira e edite se necessário.{% else %}Sem classificação inequívoca. Preencha manualmente.{% endif %}</div></div>
-          <div class="col-12"><label class="form-label" for="sf-descricao">Descrição</label><input class="form-control" id="sf-descricao" name="descricao" required maxlength="255" value="{{ sugestao.descricao or extrato.descricao }}"></div>
-          <div class="col-md-6"><label class="form-label" for="sf-categoria">Categoria</label><input class="form-control" id="sf-categoria" name="categoria" required maxlength="100" value="{{ sugestao.categoria or '' }}"></div>
-          <div class="col-md-6"><label class="form-label" for="sf-subcategoria">Subcategoria</label><input class="form-control" id="sf-subcategoria" name="subcategoria" maxlength="100" value="{{ sugestao.subcategoria or '' }}"></div>
+          <div class="col-12"><label class="form-label" for="sf-descricao">Descrição</label><input class="form-control" id="sf-descricao" name="descricao" required maxlength="255" value="{{ sugestao.descricao or descricao_padrao }}"></div>
+          <div class="col-md-6"><label class="form-label" for="sf-categoria">Categoria</label><select class="form-select" id="sf-categoria" name="categoria" required><option value="">Selecione uma categoria</option>{% for cat in categorias_sf %}<option value="{{ cat }}" {% if sugestao and sugestao.categoria == cat %}selected{% endif %}>{{ cat }}</option>{% endfor %}</select></div>
+          <div class="col-md-6"><label class="form-label" for="sf-subcategoria">Subcategoria</label><select class="form-select" id="sf-subcategoria" name="subcategoria"><option value="">Sem subcategoria</option>{% for sub in categorias_sf.get(sugestao.categoria if sugestao else '', []) %}<option value="{{ sub }}" {% if sugestao.subcategoria == sub %}selected{% endif %}>{{ sub }}</option>{% endfor %}</select></div>
+          {% if not categorias_sf %}<div class="col-12"><div class="alert alert-warning">Não há categorias disponíveis para este tipo de movimento. Cadastre ou classifique primeiro no financeiro existente; nenhum lançamento será criado por este formulário.</div></div>{% elif sugestao and sugestao.status == 'sugerida' and (sugestao.categoria not in categorias_sf or (sugestao.subcategoria and sugestao.subcategoria not in categorias_sf.get(sugestao.categoria, []))) %}<div class="col-12"><small class="text-warning">A classificação histórica não está disponível integralmente no cadastro atual. Selecione a classificação válida.</small></div>{% endif %}
+          <script type="application/json" id="sf-categorias-dados">{{ categorias_sf|tojson }}</script>
+          <script>
+          (() => {
+            const cat = document.getElementById('sf-categoria');
+            const sub = document.getElementById('sf-subcategoria');
+            const dados = JSON.parse(document.getElementById('sf-categorias-dados').textContent);
+            function atualizar() {
+              const anterior = sub.value;
+              sub.replaceChildren(new Option('Sem subcategoria', ''));
+              (Object.prototype.hasOwnProperty.call(dados, cat.value) ? dados[cat.value] : []).forEach(nome => sub.add(new Option(nome, nome)));
+              if (Array.from(sub.options).some(o => o.value === anterior)) sub.value = anterior;
+            }
+            cat.addEventListener('change', atualizar);
+            atualizar();
+          })();
+          </script>
           <div class="col-12"><div class="form-check"><input class="form-check-input" id="sf-criar-confirmar" type="checkbox" name="conferido" value="sim" required><label class="form-check-label" for="sf-criar-confirmar">Conferi os títulos existentes, inclusive parciais, e confirmo que este é um novo lançamento.</label></div></div>
-          <div class="col-12"><button class="btn btn-success" type="submit">Criar e conciliar</button></div>
+          <div class="col-12"><button class="btn btn-success" type="submit" {% if not categorias_sf %}disabled{% endif %}>Criar e conciliar</button></div>
         </form>{% endif %}
       </div></div>
     {% endif %}

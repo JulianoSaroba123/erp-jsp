@@ -782,7 +782,7 @@ document.addEventListener(
                 <i class="fas fa-upload"></i> Importar Extrato
             </button>
             {% endif %}
-            {% if conta_selecionada and config.get('SMART_FINANCE_PREVIA_UI') == true and (config.TESTING or config.DEBUG) and current_user.tipo_usuario == 'admin' and current_user.ativo %}
+            {% if conta_selecionada and smart_finance_disponivel %}
             <a href="{{ url_for('financeiro.smart_finance_previa', conta_id=conta_selecionada.id) }}" class="btn btn-outline-primary"><i class="fas fa-bolt"></i> Smart Finance</a>
             {% endif %}
             <a href="{{ url_for('financeiro.historico_conciliacao') }}" class="btn btn-info">
