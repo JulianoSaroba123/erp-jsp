@@ -61,6 +61,23 @@
     </div>
 </div>
 
+{% if previa_receitas is not none and previa_receitas is defined %}
+<div class="card mb-4" id="sf-previa-receitas">
+  <div class="card-header"><h5 class="mb-0"><i class="fas fa-chart-line me-2"></i>Prévia gerencial parcial | Receitas por competência</h5></div>
+  <div class="card-body">
+    <p>{{ previa_receitas.aviso }}</p>
+    <div class="row g-3 mb-3">
+      <div class="col-md-6"><div class="border rounded p-3"><small>Reconhecimento vigente</small><h4>R$ {{ "{:,.2f}".format(previa_receitas.vigente).replace(',', '_').replace('.', ',').replace('_', '.') }}</h4><small>{{ previa_receitas.quantidade_vigente }} etapas vigentes</small></div></div>
+      <div class="col-md-6"><div class="border rounded p-3"><small>Histórico estornado (competência original)</small><h4>R$ {{ "{:,.2f}".format(previa_receitas.estornada).replace(',', '_').replace('.', ',').replace('_', '.') }}</h4><small>{{ previa_receitas.quantidade_estornada }} etapas estornadas</small></div></div>
+    </div>
+    <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Competência original</th><th class="text-end">Vigente (R$)</th><th class="text-end">Estornado (R$)</th></tr></thead><tbody>
+    {% for item in previa_receitas.meses %}<tr><td>{{ item.periodo }}</td><td class="text-end">{{ "{:,.2f}".format(item.vigente).replace(',', '_').replace('.', ',').replace('_', '.') }}</td><td class="text-end">{{ "{:,.2f}".format(item.estornada).replace(',', '_').replace('.', ',').replace('_', '.') }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+</div>
+<div class="alert alert-warning" role="alert">{{ previa_receitas.aviso_legado }} Os indicadores, comparativos e gráficos abaixo continuam usando o motor legado.</div>
+{% endif %}
+
 <!-- Cards de Indicadores -->
 <div class="row mb-4">
     <div class="col-md-3">

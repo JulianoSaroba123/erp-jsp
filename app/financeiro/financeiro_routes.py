@@ -2750,7 +2750,11 @@ def dre():
                 dre_mes['mes_nome'] = data_ini_mes.strftime('%B').capitalize()
                 dre_mensal.append(dre_mes)
         
+        from app.financeiro.dre_receitas_service import previa_se_habilitada
+        previa_receitas = previa_se_habilitada(data_inicio, data_fim)
+
         return render_template('financeiro/dre/dashboard.html',
+                             previa_receitas=previa_receitas,
                              dre=dre_data,
                              dre_anterior=dre_anterior,
                              variacoes=variacoes,
@@ -2989,6 +2993,16 @@ def exportar_dre_excel():
             ws[f'B{row}'].alignment = Alignment(horizontal='right')
             ws[f'C{row}'].alignment = Alignment(horizontal='center')
         
+        from app.financeiro.dre_receitas_service import previa_se_habilitada, adicionar_previa_excel
+        previa_receitas = previa_se_habilitada(data_inicio, data_fim)
+        if previa_receitas is not None:
+            ws['A1'] = 'DRE LEGADA - NÃO HOMOLOGADA POR COMPETÊNCIA'
+            ws['A3'] = previa_receitas['aviso_legado']
+            ws.merge_cells('A3:C3')
+            ws['A3'].alignment = Alignment(wrap_text=True, vertical='center')
+            ws.row_dimensions[3].height = 60
+            adicionar_previa_excel(wb, previa_receitas)
+
         # Salvar
         output = BytesIO()
         wb.save(output)
