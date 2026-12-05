@@ -276,6 +276,8 @@ def executar_conciliacao_bancaria(
     alocacoes,
     usuario=None,
     observacoes=None,
+    *,
+    commit_proprio=True,
 ):
     """
     Executa a conciliacao bancaria usando os models e a sessao reais do ERP.
@@ -283,6 +285,9 @@ def executar_conciliacao_bancaria(
     Validacao e persistencia continuam centralizadas no motor N:N.
     O adaptador sincroniza recebiveis originados por PROPOSTA e OS
     na mesma transacao de conciliacao N:N.
+
+    commit_proprio=False deixa o commit ao chamador. Qualquer erro
+    reverte a sessao inteira: interromper o lote e nao confirmar.
     """
 
     return executar_conciliacao_orm(
@@ -297,6 +302,7 @@ def executar_conciliacao_bancaria(
         finalizador_transacional=(
             _finalizar_baixas_comerciais
         ),
+        commit_proprio=commit_proprio,
     )
 
 

@@ -412,6 +412,7 @@ def executar_conciliacao_orm(
     usuario=None,
     observacoes=None,
     finalizador_transacional=None,
+    commit_proprio=True,
 ):
     """
     Executa conciliacao usando uma sessao SQLAlchemy.
@@ -424,13 +425,18 @@ def executar_conciliacao_orm(
     - considera conciliacoes ativas ja existentes;
     - valida toda a operacao antes de persistir;
     - cria ou atualiza o par extrato+lancamento;
-    - commit unico;
+    - commit unico por padrao;
+    - commit_proprio=False: apenas flush; chamador confirma a transacao;
+    - em ambos os modos, qualquer falha reverte toda a sessao;
+      nao continuar um lote apos erro;
     - rollback integral em qualquer falha;
     - por padrao nao altera status financeiro;
     - permite finalizador transacional opcional antes do commit.
     """
 
     try:
+        if type(commit_proprio) is not bool:
+            raise ConciliacaoInvalida("commit_proprio deve ser booleano.")
         try:
             chave_extrato = int(extrato_id)
         except (TypeError, ValueError):
@@ -709,7 +715,10 @@ def executar_conciliacao_orm(
                 usuario=usuario,
             )
 
-        session.commit()
+        if commit_proprio:
+            session.commit()
+        else:
+            session.flush()
 
         return ResultadoPersistenciaConciliacao(
             preparacao=preparacao,
