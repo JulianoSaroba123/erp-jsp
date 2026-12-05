@@ -76,6 +76,7 @@ class Config:
 class DevelopmentConfig(Config):
     """Configuração para desenvolvimento"""
     DEBUG = True
+    SMART_FINANCE_RECEITA_UI = os.getenv('JSP_SF_RECEITA_UI', '').strip().lower() == 'true'
     SQLALCHEMY_ECHO = False  # True para ver SQL queries
     
     # Desabilitar cache de templates para desenvolvimento
@@ -112,6 +113,7 @@ class ProductionConfig(Config):
 class TestingConfig(Config):
     """Configuração para testes"""
     TESTING = True
+    SMART_FINANCE_RECEITA_UI = os.getenv('JSP_SF_RECEITA_UI', '').strip().lower() == 'true'
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     WTF_CSRF_ENABLED = False
 

@@ -611,6 +611,8 @@ import base64
 ordem_servico_bp = Blueprint('ordem_servico', __name__, template_folder='templates')
 from app.ordem_servico.custos_routes import registrar_rotas_custos
 registrar_rotas_custos(ordem_servico_bp)
+from app.ordem_servico.receita_routes import registrar_rotas_receita
+registrar_rotas_receita(ordem_servico_bp)
 
 
 
