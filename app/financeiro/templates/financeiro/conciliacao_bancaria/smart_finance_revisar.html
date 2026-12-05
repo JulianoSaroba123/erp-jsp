@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Smart Finance | Revisão individual{% endblock %}
+{% block breadcrumb %}<li class="breadcrumb-item"><a href="{{ url_for('financeiro.dashboard') }}">Financeiro</a></li><li class="breadcrumb-item active">Smart Finance</li>{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2"><div><h2 class="mb-1"><i class="fas fa-bolt"></i> Smart Finance | Revisão</h2><div class="text-muted">{{ conta.nome }}</div></div><div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-secondary" href="{{ url_for('financeiro.smart_finance_previa', conta_id=conta.id) }}">Importar extrato</a><a class="btn btn-outline-secondary" href="{{ url_for('financeiro.conciliacao_bancaria', conta_id=conta.id) }}">Conciliação existente</a></div></div>
+  {% if extrato %}
+    <a href="{{ url_for('financeiro.smart_finance_revisar', conta_id=conta.id) }}" class="btn btn-sm btn-outline-secondary mb-3">Voltar à fila</a>
+    <div class="card mb-3"><div class="card-body"><h5>Extrato #{{ extrato.id }} | {{ extrato.data_movimento.strftime('%d/%m/%Y') }}</h5><div>{{ extrato.descricao }} · {{ extrato.documento or '' }}</div><h4 class="mt-2 {{ 'text-success' if extrato.tipo_movimento == 'credito' else 'text-danger' }}">{{ '+' if extrato.tipo_movimento == 'credito' else '-' }} R$ {{ extrato.valor_formatado|replace('R$ ', '') }}</h4></div></div>
+    {% if bloqueado %}<div class="alert alert-warning">Movimento conciliado, parcial ou com histórico. Nenhuma aprovação simplificada disponível. Utilize a conciliação existente.</div>
+    {% else %}
+      <div class="card mb-3"><div class="card-header"><strong>1. Vincular título existente</strong></div><div class="card-body">
+        {% if candidatos %}<p>Encontramos títulos de valor compatível. Confira a origem antes de aprovar. A lista não comprova correspondência.</p>
+        <form method="POST" action="{{ url_for('financeiro.smart_finance_revisar') }}">
+          <input type="hidden" name="conta_id" value="{{ conta.id }}"><input type="hidden" name="extrato_id" value="{{ extrato.id }}"><input type="hidden" name="csrf_smart_finance" value="{{ csrf_smart_finance }}"><input type="hidden" name="acao" value="vincular">
+          <label class="form-label" for="sf-titulo">Título a vincular</label><select class="form-select" id="sf-titulo" name="lancamento_id" required><option value="">Selecione após conferir</option>{% for t in candidatos %}<option value="{{ t.id }}">#{{ t.id }} | {{ t.descricao }} | {{ t.status }} | {{ t.data_pagamento or t.data_vencimento or t.data_lancamento }}{% if t.ordem_servico_id %} | OS #{{ t.ordem_servico_id }}{% endif %}</option>{% endfor %}</select>
+          <div class="form-check my-3"><input class="form-check-input" type="checkbox" name="conferido" value="sim" id="sf-vincular-confirmar" required><label for="sf-vincular-confirmar" class="form-check-label">Conferi o título e confirmo a conciliação integral.</label></div><button class="btn btn-primary" type="submit">Aprovar título existente</button>
+        </form>{% else %}<p class="mb-0 text-muted">Nenhum título integral compatível encontrado. Confira também pagamentos parciais e outros títulos na conciliação existente.</p>{% endif %}
+      </div></div>
+      <div class="card mb-3"><div class="card-header"><strong>2. Criar lançamento e conciliar</strong></div><div class="card-body">
+        {% if candidatos %}<div class="alert alert-warning mb-0">Criação bloqueada enquanto houver título de valor compatível. Revise na conciliação existente.</div>{% else %}
+        <form method="POST" action="{{ url_for('financeiro.smart_finance_revisar') }}" class="row g-3">
+          <input type="hidden" name="conta_id" value="{{ conta.id }}"><input type="hidden" name="extrato_id" value="{{ extrato.id }}"><input type="hidden" name="csrf_smart_finance" value="{{ csrf_smart_finance }}"><input type="hidden" name="acao" value="criar">
+          <div class="col-12"><div class="alert alert-light border mb-0">{% if sugestao and sugestao.status == 'sugerida' %}Sugestão por histórico: {{ sugestao.ocorrencias }} registro(s). Confira e edite se necessário.{% else %}Sem classificação inequívoca. Preencha manualmente.{% endif %}</div></div>
+          <div class="col-12"><label class="form-label" for="sf-descricao">Descrição</label><input class="form-control" id="sf-descricao" name="descricao" required maxlength="255" value="{{ sugestao.descricao or extrato.descricao }}"></div>
+          <div class="col-md-6"><label class="form-label" for="sf-categoria">Categoria</label><input class="form-control" id="sf-categoria" name="categoria" required maxlength="100" value="{{ sugestao.categoria or '' }}"></div>
+          <div class="col-md-6"><label class="form-label" for="sf-subcategoria">Subcategoria</label><input class="form-control" id="sf-subcategoria" name="subcategoria" maxlength="100" value="{{ sugestao.subcategoria or '' }}"></div>
+          <div class="col-12"><div class="form-check"><input class="form-check-input" id="sf-criar-confirmar" type="checkbox" name="conferido" value="sim" required><label class="form-check-label" for="sf-criar-confirmar">Conferi os títulos existentes, inclusive parciais, e confirmo que este é um novo lançamento.</label></div></div>
+          <div class="col-12"><button class="btn btn-success" type="submit">Criar e conciliar</button></div>
+        </form>{% endif %}
+      </div></div>
+    {% endif %}
+  {% else %}
+    <div class="card"><div class="card-header"><strong>Movimentos pendentes</strong></div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Data</th><th>Descrição</th><th class="text-end">Valor</th><th></th></tr></thead><tbody>
+      {% for e in fila %}<tr><td>{{ e.data_movimento.strftime('%d/%m/%Y') }}</td><td>#{{ e.id }} · {{ e.descricao }}<div class="small text-muted">{{ e.documento or '' }}</div></td><td class="text-end text-nowrap {{ 'text-success' if e.tipo_movimento == 'credito' else 'text-danger' }}">{{ '+' if e.tipo_movimento == 'credito' else '-' }} {{ e.valor_formatado }}</td><td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('financeiro.smart_finance_revisar', conta_id=conta.id, extrato_id=e.id) }}">Revisar</a></td></tr>{% else %}<tr><td colspan="4" class="text-center text-muted">Nenhum movimento nesta página.</td></tr>{% endfor %}
+    </tbody></table></div><div class="card-footer d-flex justify-content-between">{% if pagina > 1 %}<a href="{{ url_for('financeiro.smart_finance_revisar', conta_id=conta.id, pagina=pagina-1) }}">Anterior</a>{% else %}<span></span>{% endif %}<span>Página {{ pagina }}</span>{% if tem_proxima %}<a href="{{ url_for('financeiro.smart_finance_revisar', conta_id=conta.id, pagina=pagina+1) }}">Próxima</a>{% else %}<span></span>{% endif %}</div></div>
+  {% endif %}
+  <p class="small text-muted mt-3">A aprovação é individual. Transferências, estornos, reembolsos, títulos parciais e vínculos especiais devem ser tratados pelo fluxo específico do ERP.</p>
+</div>
+{% endblock %}

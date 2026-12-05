@@ -1688,6 +1688,7 @@ def smart_finance_previa():
     previa, linhas, erro = None, [], None
     status_http = 200
     if request.method == 'POST':
+        session.pop('_sf_previa_confirmacao', None)
         recebido = request.form.get('csrf_smart_finance', '')
         if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), recebido.encode("utf-8")):
             abort(400)
@@ -1699,6 +1700,10 @@ def smart_finance_previa():
             previa = prever_importacao(conteudo, arquivo.filename, conta_id)
             sugestoes = sugerir_classificacoes(conta_id, previa['movimentos'])
             linhas = list(zip(previa['movimentos'], sugestoes, strict=True))
+            if _smart_finance_aprovacao_disponivel():
+                from app.financeiro.smart_finance_operacao_service import resumo_previa
+                session['_sf_previa_confirmacao'] = dict(conta=conta_id, usuario=str(current_user.id),
+                    arquivo=previa['arquivo_sha256'], previa=resumo_previa(previa))
         except ErroImportacaoExtrato as exc:
             previa, linhas, erro = None, [], str(exc)
             status_http = 400
@@ -1708,7 +1713,126 @@ def smart_finance_previa():
     resposta = make_response(render_template(
         'financeiro/conciliacao_bancaria/smart_finance_previa.html',
         conta=conta, previa=previa, linhas=linhas, erro=erro, csrf_smart_finance=token,
+        aprovacao_disponivel=_smart_finance_aprovacao_disponivel(),
     ), status_http)
+    resposta.headers['Cache-Control'] = 'no-store, private'
+    return resposta
+
+
+def _smart_finance_aprovacao_disponivel():
+    from flask import current_app
+    return (_smart_finance_previa_disponivel()
+            and current_app.config.get('SMART_FINANCE_APROVACAO_UI') is True)
+
+
+def _smart_finance_csrf_valido():
+    token = session.get('_csrf_smart_finance_previa')
+    recebido = request.form.get('csrf_smart_finance', '')
+    return (isinstance(token, str) and bool(token)
+            and hmac.compare_digest(token.encode('utf-8'), recebido.encode('utf-8')))
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance/importar', methods=['POST'])
+def smart_finance_importar():
+    from app.financeiro.smart_finance_operacao_service import importar_confirmado
+    from app.financeiro.smart_finance_previa_service import MAX_BYTES
+    from app.financeiro.extrato_importacao_service import ErroImportacaoExtrato
+    from app.financeiro.conciliacao_service import ConciliacaoInvalida
+    from sqlalchemy.exc import IntegrityError
+    if not _smart_finance_aprovacao_disponivel():
+        abort(403)
+    if not _smart_finance_csrf_valido() or request.form.get('confirmacao') != 'sim':
+        abort(400)
+    conta_id = request.form.get('conta_id', type=int)
+    prova = session.get('_sf_previa_confirmacao')
+    if not isinstance(prova, dict) or prova.get('conta') != conta_id or prova.get('usuario') != str(current_user.id):
+        abort(400)
+    arquivo = request.files.get('arquivo')
+    if not arquivo or not arquivo.filename:
+        abort(400)
+    try:
+        resultado = importar_confirmado(arquivo.stream.read(MAX_BYTES + 1), arquivo.filename,
+            conta_id, str(current_user.usuario), hash_arquivo=prova['arquivo'], hash_previa=prova['previa'])
+    except (ErroImportacaoExtrato, ConciliacaoInvalida, IntegrityError) as exc:
+        db.session.rollback()
+        flash(str(exc) if not isinstance(exc, IntegrityError) else 'Conflito de importação. Analise novamente.', 'warning')
+        return redirect(url_for('financeiro.smart_finance_previa', conta_id=conta_id), code=303)
+    except Exception:
+        db.session.rollback()
+        logger.exception('Falha na confirmação Smart Finance')
+        abort(500)
+    session.pop('_sf_previa_confirmacao', None)
+    flash(f"Importados: {resultado['importados']} | Revisões não importadas: {resultado['revisoes']} | Erros não importados: {resultado['erros']}. Nenhum lançamento criado.", 'success' if resultado['importados'] else 'info')
+    return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id), code=303)
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance/revisar', methods=['GET', 'POST'])
+def smart_finance_revisar():
+    from flask import make_response
+    from app.financeiro.financeiro_model import ExtratoBancario as E, ConciliacaoBancariaItem as I
+    from app.financeiro.smart_finance_operacao_service import aprovar_movimento, assinatura_extrato, candidatos_exatos
+    from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
+    from app.financeiro.conciliacao_service import ConciliacaoInvalida
+    from sqlalchemy.exc import IntegrityError
+    if not _smart_finance_aprovacao_disponivel():
+        abort(403)
+    params = request.form if request.method == 'POST' else request.args
+    conta_id = params.get('conta_id', type=int)
+    extrato_id = params.get('extrato_id', type=int)
+    conta = ContaBancaria.query.filter_by(id=conta_id, ativo=True, ativa=True).one_or_none()
+    if conta is None:
+        abort(404)
+    if request.method == 'POST':
+        if not _smart_finance_csrf_valido():
+            abort(400)
+        prova = session.get('_sf_movimento_confirmacao')
+        if (not isinstance(prova, dict) or prova.get('conta') != conta_id or prova.get('extrato') != extrato_id
+                or prova.get('usuario') != str(current_user.id)):
+            abort(400)
+        acao = request.form.get('acao', '')
+        tid = request.form.get('lancamento_id', type=int)
+        if acao == 'criar' and request.form.get('lancamento_id'):
+            abort(400)
+        if acao == 'vincular' and not tid:
+            abort(400)
+        try:
+            resultado = aprovar_movimento(extrato_id, str(current_user.usuario), assinatura=prova['assinatura'],
+                acao=acao, lancamento_id=tid, descricao=request.form.get('descricao', ''),
+                categoria=request.form.get('categoria', ''), subcategoria=request.form.get('subcategoria', ''),
+                conferido=request.form.get('conferido') == 'sim')
+        except (ConciliacaoInvalida, IntegrityError) as exc:
+            db.session.rollback()
+            flash(str(exc) if not isinstance(exc, IntegrityError) else 'Conflito de aprovação. Atualize a revisão.', 'warning')
+            return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id, extrato_id=extrato_id), code=303)
+        except Exception:
+            db.session.rollback()
+            logger.exception('Falha na aprovação Smart Finance')
+            abort(500)
+        flash(f"{'Já aprovado' if resultado['ja_aprovado'] else 'Aprovado e conciliado'}: lançamento #{resultado['lancamento_id']}.", 'success')
+        return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id), code=303)
+    e, candidatos, sugestao, bloqueado = None, [], None, False
+    if extrato_id is not None:
+        e = E.query.filter_by(id=extrato_id, conta_bancaria_id=conta_id, ativo=True).one_or_none()
+        if e is None:
+            abort(404)
+        bloqueado = bool(e.conciliado or e.lancamento_id is not None or I.query.filter_by(extrato_id=e.id).first()
+                         or e.tipo_movimento not in ('credito', 'debito') or e.valor <= 0)
+        if not bloqueado:
+            candidatos = candidatos_exatos(e).all()
+            sugestao = sugerir_classificacoes(conta_id, [dict(status_previa='ja_importado', extrato_existente_id=e.id,
+                tipo_movimento=e.tipo_movimento, descricao=e.descricao, identificacao=e.documento,
+                documento=e.documento, data_movimento=e.data_movimento)])[0]
+            session['_sf_movimento_confirmacao'] = dict(conta=conta_id, extrato=e.id,
+                assinatura=assinatura_extrato(e), usuario=str(current_user.id))
+    pagina = max(1, request.args.get('pagina', 1, type=int))
+    fila = [] if e else E.query.filter_by(conta_bancaria_id=conta_id, ativo=True, conciliado=False).order_by(E.data_movimento, E.id).offset((pagina-1)*100).limit(101).all()
+    token = session.get('_csrf_smart_finance_previa')
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_smart_finance_previa'] = token
+    resposta = make_response(render_template('financeiro/conciliacao_bancaria/smart_finance_revisar.html',
+        conta=conta, extrato=e, candidatos=candidatos, sugestao=sugestao, bloqueado=bloqueado,
+        fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token))
     resposta.headers['Cache-Control'] = 'no-store, private'
     return resposta
 

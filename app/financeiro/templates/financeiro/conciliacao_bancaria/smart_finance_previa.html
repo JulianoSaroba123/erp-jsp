@@ -12,6 +12,7 @@
     <a class="btn btn-outline-secondary" href="{{ url_for('financeiro.conciliacao_bancaria', conta_id=conta.id) }}"><i class="fas fa-arrow-left"></i> Voltar à conciliação</a>
   </div>
   <div class="alert alert-info">Prévia de homologação. Nenhum extrato, lançamento ou saldo será gravado. A classificação não confirma a inexistência de um título.</div>
+  {% if aprovacao_disponivel %}<div class="mb-3"><a class="btn btn-outline-primary" href="{{ url_for('financeiro.smart_finance_revisar', conta_id=conta.id) }}"><i class="fas fa-list-check"></i> Revisar movimentos pendentes</a></div>{% endif %}
   <div class="card mb-3"><div class="card-body">
     <form method="POST" enctype="multipart/form-data" action="{{ url_for('financeiro.smart_finance_previa') }}" class="row g-3 align-items-end">
       <input type="hidden" name="conta_id" value="{{ conta.id }}">
@@ -39,6 +40,17 @@
         {% else %}<tr><td colspan="5" class="text-center text-muted">Nenhum movimento válido.</td></tr>{% endfor %}
       </tbody></table>
     </div></div>
+    {% if aprovacao_disponivel and previa.resumo_por_status.novo_candidato.movimentos %}
+    <div class="card mt-3"><div class="card-header"><strong>Confirmar importação</strong></div><div class="card-body">
+      <p>Importar somente os {{ previa.resumo_por_status.novo_candidato.movimentos }} candidatos novos. Movimentos existentes, ambíguos e inválidos não serão gravados. A aprovação de títulos ocorrerá individualmente na fila.</p>
+      <form method="POST" enctype="multipart/form-data" action="{{ url_for('financeiro.smart_finance_importar') }}" class="row g-3">
+        <input type="hidden" name="conta_id" value="{{ conta.id }}"><input type="hidden" name="csrf_smart_finance" value="{{ csrf_smart_finance }}">
+        <div class="col-12"><label class="form-label" for="sf-confirmar-arquivo">Selecione novamente o mesmo arquivo analisado</label><input class="form-control" type="file" id="sf-confirmar-arquivo" name="arquivo" accept=".csv,.ofx" required><div class="form-text">O arquivo será revalidado pelo SHA-256; o original ficará registrado no lote.</div></div>
+        <div class="col-12"><div class="form-check"><input type="checkbox" class="form-check-input" name="confirmacao" id="sf-confirmacao-importar" value="sim" required><label class="form-check-label" for="sf-confirmacao-importar">Conferi a conta e os movimentos novos e autorizo a importação.</label></div></div>
+        <div class="col-12"><button type="submit" class="btn btn-success">Importar candidatos novos</button></div>
+      </form>
+    </div></div>
+    {% endif %}
   {% endif %}
 </div>
 {% endblock %}
