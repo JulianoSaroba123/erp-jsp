@@ -10,6 +10,7 @@ from decimal import Decimal
 from datetime import datetime
 
 from app.extensoes import db
+from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
 from app.financeiro.financeiro_model import (
     ExtratoBancario,
     LancamentoFinanceiro,
@@ -303,6 +304,7 @@ def executar_conciliacao_bancaria(
             _finalizar_baixas_comerciais
         ),
         commit_proprio=commit_proprio,
+        bloqueador_lancamentos=bloquear_lancamentos_com_os,
     )
 
 

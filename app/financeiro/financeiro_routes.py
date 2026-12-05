@@ -543,7 +543,11 @@ def editar_lancamento(id):
 def atualizar_lancamento(id):
     """Atualiza lançamento financeiro."""
     try:
-        lancamento = LancamentoFinanceiro.query.filter_by(id=id).populate_existing().with_for_update().first_or_404()
+        from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
+        titulos = bloquear_lancamentos_com_os(db.session, [id])
+        if not titulos:
+            abort(404)
+        lancamento = titulos[0]
         if not lancamento.ativo:
             flash('Reative o lançamento antes de editá-lo.', 'warning')
             return redirect(url_for('financeiro.listar_lancamentos'))
@@ -649,7 +653,11 @@ def excluir_lancamento(id):
 def marcar_como_pago(id):
     """Marca lançamento como pago/recebido."""
     try:
-        lancamento = LancamentoFinanceiro.query.filter_by(id=id).populate_existing().with_for_update().first_or_404()
+        from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
+        titulos = bloquear_lancamentos_com_os(db.session, [id])
+        if not titulos:
+            abort(404)
+        lancamento = titulos[0]
         if not lancamento.ativo:
             flash('Lançamento inativo não pode ser pago.', 'warning')
             return redirect(url_for('financeiro.listar_lancamentos'))

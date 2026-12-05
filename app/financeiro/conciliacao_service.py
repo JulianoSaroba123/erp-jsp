@@ -413,6 +413,7 @@ def executar_conciliacao_orm(
     observacoes=None,
     finalizador_transacional=None,
     commit_proprio=True,
+    bloqueador_lancamentos=None,
 ):
     """
     Executa conciliacao usando uma sessao SQLAlchemy.
@@ -422,6 +423,7 @@ def executar_conciliacao_orm(
 
     Regras:
     - bloqueia o extrato e os lancamentos quando o banco suporta lock;
+    - permite bloqueador injetado para ordenar locks comerciais antes dos titulos;
     - considera conciliacoes ativas ja existentes;
     - valida toda a operacao antes de persistir;
     - cria ou atualiza o par extrato+lancamento;
@@ -456,6 +458,7 @@ def executar_conciliacao_orm(
             .filter(
                 extrato_model.id == chave_extrato
             )
+            .populate_existing()
             .with_for_update()
             .one_or_none()
         )
@@ -472,18 +475,21 @@ def executar_conciliacao_orm(
             }
         )
 
-        lancamentos_db = (
-            session.query(lancamento_model)
-            .filter(
-                lancamento_model.id.in_(
-                    ids_lancamentos
+        if bloqueador_lancamentos is not None:
+            lancamentos_db = bloqueador_lancamentos(session, ids_lancamentos)
+        else:
+            lancamentos_db = (
+                session.query(lancamento_model)
+                .filter(
+                    lancamento_model.id.in_(
+                        ids_lancamentos
+                    )
                 )
+                .order_by(lancamento_model.id)
+                .populate_existing()
+                .with_for_update()
+                .all()
             )
-            .order_by(lancamento_model.id)
-            .populate_existing()
-            .with_for_update()
-            .all()
-        )
 
         lancamentos_por_id = {
             item.id: item
@@ -499,6 +505,8 @@ def executar_conciliacao_orm(
                 item_model.extrato_id
                 == chave_extrato
             )
+            .order_by(item_model.id)
+            .populate_existing()
             .with_for_update()
             .all()
         )
@@ -528,6 +536,7 @@ def executar_conciliacao_orm(
                 ),
                 item_model.ativo.is_(True),
             )
+            .populate_existing()
             .all()
         )
 
