@@ -97,6 +97,10 @@ class DevelopmentConfig(Config):
 class ProductionConfig(Config):
     """Configuração para produção"""
     DEBUG = False
+    # Apenas Smart Finance bancário, desligado por padrão.
+    SMART_FINANCE_BANCARIO_PRODUCAO = True
+    SMART_FINANCE_PREVIA_UI = os.getenv('JSP_SF_PREVIA_UI', '').strip().lower() == 'true'
+    SMART_FINANCE_APROVACAO_UI = os.getenv('JSP_SF_APROVACAO_UI', '').strip().lower() == 'true'
     SESSION_COOKIE_SECURE = True
     WTF_CSRF_ENABLED = True
     

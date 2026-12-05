@@ -257,3 +257,72 @@ def test_acabamento_catalogo_e_botao(caso_jumirim_ficticio):
         app.config['SMART_FINANCE_PREVIA_UI'] = False
         r = client.get('/financeiro/conciliacao-bancaria?conta_id='+str(conta))
         assert r.status_code == 200 and b'/smart-finance?conta_id=' not in r.data
+
+
+def test_config_producao_smart_finance_opt_in(monkeypatch):
+    import runpy
+    import dotenv
+    from pathlib import Path
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: False)
+    monkeypatch.setenv('DATABASE_URL', 'sqlite:///:memory:')
+    for chave in ('JSP_SF_PREVIA_UI', 'JSP_SF_APROVACAO_UI', 'JSP_SF_RECEITA_UI', 'JSP_SF_DRE_PREVIEW'):
+        monkeypatch.delenv(chave, raising=False)
+    caminho = Path(__file__).resolve().parents[2] / 'app' / 'config.py'
+    def carregar():
+        return runpy.run_path(str(caminho))['ProductionConfig']
+    cfg = carregar()
+    assert not cfg.DEBUG and not cfg.TESTING
+    assert cfg.SMART_FINANCE_BANCARIO_PRODUCAO is True
+    assert cfg.SMART_FINANCE_PREVIA_UI is False
+    assert cfg.SMART_FINANCE_APROVACAO_UI is False
+    monkeypatch.setenv('JSP_SF_APROVACAO_UI', ' TRUE ')
+    monkeypatch.setenv('JSP_SF_PREVIA_UI', '1')
+    assert carregar().SMART_FINANCE_PREVIA_UI is False
+    monkeypatch.setenv('JSP_SF_PREVIA_UI', 'true')
+    monkeypatch.setenv('JSP_SF_RECEITA_UI', 'true')
+    monkeypatch.setenv('JSP_SF_DRE_PREVIEW', 'true')
+    cfg = carregar()
+    assert cfg.SMART_FINANCE_PREVIA_UI is True and cfg.SMART_FINANCE_APROVACAO_UI is True
+    assert not getattr(cfg, 'SMART_FINANCE_RECEITA_UI', False)
+    assert not getattr(cfg, 'SMART_FINANCE_DRE_PREVIEW', False)
+
+
+@pytest.mark.parametrize('banco_pr46', ['sqlite', 'postgres'], indirect=True)
+def test_gate_bancario_sem_debug(caso_jumirim_ficticio):
+    app, ids = caso_jumirim_ficticio
+    conta = ids['conta']
+    path = PATH + '?conta_id=' + str(conta)
+    revisar = REVISAR + '?conta_id=' + str(conta)
+    # Simula o gate de produção mantendo o banco e a factory de teste isolados.
+    app.config.update(TESTING=False, DEBUG=False, SMART_FINANCE_BANCARIO_PRODUCAO=True,
+                      SMART_FINANCE_PREVIA_UI=False, SMART_FINANCE_APROVACAO_UI=True)
+    with app.app_context():
+        admin = app.test_client(); login(admin, 'admin_pr46')
+        antes = (E.query.count(), L.query.count(), I.query.count(), ImportacaoLote.query.count())
+        assert admin.get(path).status_code == 403
+        assert admin.post(IMPORTAR).status_code == 403
+        assert admin.get(revisar).status_code == 403
+        assert admin.post(REVISAR).status_code == 403
+        app.config.update(SMART_FINANCE_PREVIA_UI=True, SMART_FINANCE_APROVACAO_UI=False)
+        assert admin.get(path).status_code == 200
+        assert admin.get(revisar).status_code == 403
+        assert admin.post(IMPORTAR).status_code == 403
+        app.config['SMART_FINANCE_APROVACAO_UI'] = True
+        assert admin.get(revisar).status_code == 200
+        assert admin.post(IMPORTAR).status_code == 400
+        assert admin.post(REVISAR).status_code == 404
+        assert admin.post(REVISAR, data=dict(conta_id=conta)).status_code == 400
+        app.config['SMART_FINANCE_BANCARIO_PRODUCAO'] = False
+        assert admin.get(path).status_code == 403
+        app.config['SMART_FINANCE_BANCARIO_PRODUCAO'] = True
+        assert (E.query.count(), L.query.count(), I.query.count(), ImportacaoLote.query.count()) == antes
+    with app.app_context():
+        comum = app.test_client(); login(comum, 'comum_pr46')
+        assert comum.get(path).status_code == 403
+        assert comum.post(IMPORTAR).status_code == 403
+        assert comum.get(revisar).status_code == 403
+        assert comum.post(REVISAR).status_code == 403
+    with app.app_context():
+        anonimo = app.test_client()
+        assert anonimo.get(path).status_code in (302, 401, 403)
+        assert anonimo.post(IMPORTAR).status_code in (302, 401, 403)

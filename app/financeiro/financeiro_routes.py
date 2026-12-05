@@ -1662,7 +1662,8 @@ def conciliacao_bancaria():
 def _smart_finance_previa_disponivel():
     from flask import current_app
     return (current_app.config.get('SMART_FINANCE_PREVIA_UI') is True
-            and (current_app.testing or current_app.debug)
+            and (current_app.testing or current_app.debug
+                 or current_app.config.get('SMART_FINANCE_BANCARIO_PRODUCAO') is True)
             and getattr(current_user, 'is_authenticated', False)
             and getattr(current_user, 'tipo_usuario', None) == 'admin'
             and getattr(current_user, 'ativo', False))
@@ -1670,7 +1671,7 @@ def _smart_finance_previa_disponivel():
 
 @bp_financeiro.route('/conciliacao-bancaria/smart-finance', methods=['GET', 'POST'])
 def smart_finance_previa():
-    """Prévia local, sem importação ou aprovação financeira."""
+    """Prévia consultiva, sem importação ou aprovação financeira."""
     from flask import make_response
     from app.financeiro.smart_finance_previa_service import prever_importacao, MAX_BYTES
     from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
