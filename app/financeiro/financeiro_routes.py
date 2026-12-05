@@ -1658,6 +1658,61 @@ def conciliacao_bancaria():
         return redirect(url_for('financeiro.dashboard'))
 
 
+def _smart_finance_previa_disponivel():
+    from flask import current_app
+    return (current_app.config.get('SMART_FINANCE_PREVIA_UI') is True
+            and (current_app.testing or current_app.debug)
+            and getattr(current_user, 'is_authenticated', False)
+            and getattr(current_user, 'tipo_usuario', None) == 'admin'
+            and getattr(current_user, 'ativo', False))
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance', methods=['GET', 'POST'])
+def smart_finance_previa():
+    """Prévia local, sem importação ou aprovação financeira."""
+    from flask import make_response
+    from app.financeiro.smart_finance_previa_service import prever_importacao, MAX_BYTES
+    from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
+    from app.financeiro.extrato_importacao_service import ErroImportacaoExtrato
+    if not _smart_finance_previa_disponivel():
+        abort(403)
+    conta_id = (request.form if request.method == 'POST' else request.args).get('conta_id', type=int)
+    if not conta_id or conta_id <= 0:
+        abort(400)
+    with db.session.no_autoflush:
+        conta = ContaBancaria.query.filter_by(id=conta_id, ativo=True, ativa=True).one_or_none()
+    if conta is None:
+        abort(404)
+    chave = '_csrf_smart_finance_previa'
+    token = session.get(chave)
+    previa, linhas, erro = None, [], None
+    status_http = 200
+    if request.method == 'POST':
+        recebido = request.form.get('csrf_smart_finance', '')
+        if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), recebido.encode("utf-8")):
+            abort(400)
+        arquivo = request.files.get('arquivo')
+        try:
+            if not arquivo or not arquivo.filename:
+                raise ErroImportacaoExtrato('Selecione um arquivo OFX ou CSV.')
+            conteudo = arquivo.stream.read(MAX_BYTES + 1)
+            previa = prever_importacao(conteudo, arquivo.filename, conta_id)
+            sugestoes = sugerir_classificacoes(conta_id, previa['movimentos'])
+            linhas = list(zip(previa['movimentos'], sugestoes, strict=True))
+        except ErroImportacaoExtrato as exc:
+            previa, linhas, erro = None, [], str(exc)
+            status_http = 400
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session[chave] = token
+    resposta = make_response(render_template(
+        'financeiro/conciliacao_bancaria/smart_finance_previa.html',
+        conta=conta, previa=previa, linhas=linhas, erro=erro, csrf_smart_finance=token,
+    ), status_http)
+    resposta.headers['Cache-Control'] = 'no-store, private'
+    return resposta
+
+
 @bp_financeiro.route('/conciliacao-bancaria/upload', methods=['GET', 'POST'])
 def upload_extrato():
     """Importa extratos OFX/CSV e mantém o usuário no cockpit de conciliação."""

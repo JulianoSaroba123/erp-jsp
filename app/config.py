@@ -77,6 +77,7 @@ class DevelopmentConfig(Config):
     """Configuração para desenvolvimento"""
     DEBUG = True
     SMART_FINANCE_RECEITA_UI = os.getenv('JSP_SF_RECEITA_UI', '').strip().lower() == 'true'
+    SMART_FINANCE_PREVIA_UI = os.getenv('JSP_SF_PREVIA_UI', '').strip().lower() == 'true'
     SMART_FINANCE_DRE_PREVIEW = os.getenv('JSP_SF_DRE_PREVIEW', '').strip().lower() == 'true'
     SQLALCHEMY_ECHO = False  # True para ver SQL queries
     
@@ -115,6 +116,7 @@ class TestingConfig(Config):
     """Configuração para testes"""
     TESTING = True
     SMART_FINANCE_RECEITA_UI = os.getenv('JSP_SF_RECEITA_UI', '').strip().lower() == 'true'
+    SMART_FINANCE_PREVIA_UI = os.getenv('JSP_SF_PREVIA_UI', '').strip().lower() == 'true'
     SMART_FINANCE_DRE_PREVIEW = os.getenv('JSP_SF_DRE_PREVIEW', '').strip().lower() == 'true'
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     WTF_CSRF_ENABLED = False
