@@ -40,8 +40,25 @@ def test_migration_aditiva_reversao_vazia(engine_migracao):
         assert set(sa.inspect(c).get_table_names()) == tabelas | {'os_receita_etapas'}
         assert c.execute(sa.text('SELECT COUNT(*) FROM os_receita_etapas')).scalar() == 0
         inspector = sa.inspect(c)
-        assert {i['name'] for i in inspector.get_indexes('os_receita_etapas')} == {
-            'ix_os_receita_etapas_ordem_servico_id','ix_os_receita_etapas_data_competencia'}
+        # PostgreSQL expõe também o índice físico da UNIQUE; SQLite não.
+        # Validar a restrição separadamente, sem aceitar índices extras arbitrários.
+        unicidades = inspector.get_unique_constraints('os_receita_etapas')
+        assert {u['name']: u['column_names'] for u in unicidades} == {
+            'uq_os_receita_etapa_operacao': ['chave_operacao']}
+        indices = {i['name']: i for i in inspector.get_indexes('os_receita_etapas')}
+        esperado = {
+            'ix_os_receita_etapas_ordem_servico_id': ['ordem_servico_id'],
+            'ix_os_receita_etapas_data_competencia': ['data_competencia'],
+        }
+        if c.dialect.name == 'postgresql':
+            suporte = indices.pop('uq_os_receita_etapa_operacao')
+            assert suporte['unique']
+            assert suporte['column_names'] == ['chave_operacao']
+            assert suporte.get('duplicates_constraint') == 'uq_os_receita_etapa_operacao'
+        assert set(indices) == set(esperado)
+        for nome, colunas in esperado.items():
+            assert indices[nome]['column_names'] == colunas
+            assert not indices[nome]['unique']
         assert inspector.get_foreign_keys('os_receita_etapas')[0]['referred_table'] == 'ordem_servico'
         assert snapshot(c) == antes
         with Operations.context(MigrationContext.configure(c)): m.downgrade()
