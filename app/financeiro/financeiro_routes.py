@@ -543,7 +543,11 @@ def editar_lancamento(id):
 def atualizar_lancamento(id):
     """Atualiza lançamento financeiro."""
     try:
-        lancamento = LancamentoFinanceiro.query.filter_by(id=id).populate_existing().with_for_update().first_or_404()
+        from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
+        titulos = bloquear_lancamentos_com_os(db.session, [id])
+        if not titulos:
+            abort(404)
+        lancamento = titulos[0]
         if not lancamento.ativo:
             flash('Reative o lançamento antes de editá-lo.', 'warning')
             return redirect(url_for('financeiro.listar_lancamentos'))
@@ -649,7 +653,11 @@ def excluir_lancamento(id):
 def marcar_como_pago(id):
     """Marca lançamento como pago/recebido."""
     try:
-        lancamento = LancamentoFinanceiro.query.filter_by(id=id).populate_existing().with_for_update().first_or_404()
+        from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
+        titulos = bloquear_lancamentos_com_os(db.session, [id])
+        if not titulos:
+            abort(404)
+        lancamento = titulos[0]
         if not lancamento.ativo:
             flash('Lançamento inativo não pode ser pago.', 'warning')
             return redirect(url_for('financeiro.listar_lancamentos'))
@@ -1643,11 +1651,194 @@ def conciliacao_bancaria():
                              conta_selecionada=conta_selecionada,
                              extratos_pendentes=extratos_pendentes,
                              lancamentos_pendentes=lancamentos_pendentes,
-                             sugestoes_ocultas=sugestoes_ocultas)
+                             sugestoes_ocultas=sugestoes_ocultas,
+                             smart_finance_disponivel=_smart_finance_previa_disponivel())
     
     except Exception as e:
         flash(f'Erro ao carregar conciliação: {str(e)}', 'danger')
         return redirect(url_for('financeiro.dashboard'))
+
+
+def _smart_finance_previa_disponivel():
+    from flask import current_app
+    return (current_app.config.get('SMART_FINANCE_PREVIA_UI') is True
+            and (current_app.testing or current_app.debug
+                 or current_app.config.get('SMART_FINANCE_BANCARIO_PRODUCAO') is True)
+            and getattr(current_user, 'is_authenticated', False)
+            and getattr(current_user, 'tipo_usuario', None) == 'admin'
+            and getattr(current_user, 'ativo', False))
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance', methods=['GET', 'POST'])
+def smart_finance_previa():
+    """Prévia consultiva, sem importação ou aprovação financeira."""
+    from flask import make_response
+    from app.financeiro.smart_finance_previa_service import prever_importacao, MAX_BYTES
+    from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
+    from app.financeiro.extrato_importacao_service import ErroImportacaoExtrato
+    if not _smart_finance_previa_disponivel():
+        abort(403)
+    conta_id = (request.form if request.method == 'POST' else request.args).get('conta_id', type=int)
+    if not conta_id or conta_id <= 0:
+        abort(400)
+    with db.session.no_autoflush:
+        conta = ContaBancaria.query.filter_by(id=conta_id, ativo=True, ativa=True).one_or_none()
+    if conta is None:
+        abort(404)
+    chave = '_csrf_smart_finance_previa'
+    token = session.get(chave)
+    previa, linhas, erro = None, [], None
+    status_http = 200
+    if request.method == 'POST':
+        session.pop('_sf_previa_confirmacao', None)
+        recebido = request.form.get('csrf_smart_finance', '')
+        if not isinstance(token, str) or not hmac.compare_digest(token.encode("utf-8"), recebido.encode("utf-8")):
+            abort(400)
+        arquivo = request.files.get('arquivo')
+        try:
+            if not arquivo or not arquivo.filename:
+                raise ErroImportacaoExtrato('Selecione um arquivo OFX ou CSV.')
+            conteudo = arquivo.stream.read(MAX_BYTES + 1)
+            previa = prever_importacao(conteudo, arquivo.filename, conta_id)
+            sugestoes = sugerir_classificacoes(conta_id, previa['movimentos'])
+            linhas = list(zip(previa['movimentos'], sugestoes, strict=True))
+            if _smart_finance_aprovacao_disponivel():
+                from app.financeiro.smart_finance_operacao_service import resumo_previa
+                session['_sf_previa_confirmacao'] = dict(conta=conta_id, usuario=str(current_user.id),
+                    arquivo=previa['arquivo_sha256'], previa=resumo_previa(previa))
+        except ErroImportacaoExtrato as exc:
+            previa, linhas, erro = None, [], str(exc)
+            status_http = 400
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session[chave] = token
+    resposta = make_response(render_template(
+        'financeiro/conciliacao_bancaria/smart_finance_previa.html',
+        conta=conta, previa=previa, linhas=linhas, erro=erro, csrf_smart_finance=token,
+        aprovacao_disponivel=_smart_finance_aprovacao_disponivel(),
+    ), status_http)
+    resposta.headers['Cache-Control'] = 'no-store, private'
+    return resposta
+
+
+def _smart_finance_aprovacao_disponivel():
+    from flask import current_app
+    return (_smart_finance_previa_disponivel()
+            and current_app.config.get('SMART_FINANCE_APROVACAO_UI') is True)
+
+
+def _smart_finance_csrf_valido():
+    token = session.get('_csrf_smart_finance_previa')
+    recebido = request.form.get('csrf_smart_finance', '')
+    return (isinstance(token, str) and bool(token)
+            and hmac.compare_digest(token.encode('utf-8'), recebido.encode('utf-8')))
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance/importar', methods=['POST'])
+def smart_finance_importar():
+    from app.financeiro.smart_finance_operacao_service import importar_confirmado
+    from app.financeiro.smart_finance_previa_service import MAX_BYTES
+    from app.financeiro.extrato_importacao_service import ErroImportacaoExtrato
+    from app.financeiro.conciliacao_service import ConciliacaoInvalida
+    from sqlalchemy.exc import IntegrityError
+    if not _smart_finance_aprovacao_disponivel():
+        abort(403)
+    if not _smart_finance_csrf_valido() or request.form.get('confirmacao') != 'sim':
+        abort(400)
+    conta_id = request.form.get('conta_id', type=int)
+    prova = session.get('_sf_previa_confirmacao')
+    if not isinstance(prova, dict) or prova.get('conta') != conta_id or prova.get('usuario') != str(current_user.id):
+        abort(400)
+    arquivo = request.files.get('arquivo')
+    if not arquivo or not arquivo.filename:
+        abort(400)
+    try:
+        resultado = importar_confirmado(arquivo.stream.read(MAX_BYTES + 1), arquivo.filename,
+            conta_id, str(current_user.usuario), hash_arquivo=prova['arquivo'], hash_previa=prova['previa'])
+    except (ErroImportacaoExtrato, ConciliacaoInvalida, IntegrityError) as exc:
+        db.session.rollback()
+        flash(str(exc) if not isinstance(exc, IntegrityError) else 'Conflito de importação. Analise novamente.', 'warning')
+        return redirect(url_for('financeiro.smart_finance_previa', conta_id=conta_id), code=303)
+    except Exception:
+        db.session.rollback()
+        logger.exception('Falha na confirmação Smart Finance')
+        abort(500)
+    session.pop('_sf_previa_confirmacao', None)
+    flash(f"Importados: {resultado['importados']} | Revisões não importadas: {resultado['revisoes']} | Erros não importados: {resultado['erros']}. Nenhum lançamento criado.", 'success' if resultado['importados'] else 'info')
+    return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id), code=303)
+
+
+@bp_financeiro.route('/conciliacao-bancaria/smart-finance/revisar', methods=['GET', 'POST'])
+def smart_finance_revisar():
+    from flask import make_response
+    from app.financeiro.financeiro_model import ExtratoBancario as E, ConciliacaoBancariaItem as I
+    from app.financeiro.smart_finance_operacao_service import aprovar_movimento, assinatura_extrato, candidatos_exatos, categorias_aprovacao, descricao_bancaria
+    from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
+    from app.financeiro.conciliacao_service import ConciliacaoInvalida
+    from sqlalchemy.exc import IntegrityError
+    if not _smart_finance_aprovacao_disponivel():
+        abort(403)
+    params = request.form if request.method == 'POST' else request.args
+    conta_id = params.get('conta_id', type=int)
+    extrato_id = params.get('extrato_id', type=int)
+    conta = ContaBancaria.query.filter_by(id=conta_id, ativo=True, ativa=True).one_or_none()
+    if conta is None:
+        abort(404)
+    if request.method == 'POST':
+        if not _smart_finance_csrf_valido():
+            abort(400)
+        prova = session.get('_sf_movimento_confirmacao')
+        if (not isinstance(prova, dict) or prova.get('conta') != conta_id or prova.get('extrato') != extrato_id
+                or prova.get('usuario') != str(current_user.id)):
+            abort(400)
+        acao = request.form.get('acao', '')
+        tid = request.form.get('lancamento_id', type=int)
+        if acao == 'criar' and request.form.get('lancamento_id'):
+            abort(400)
+        if acao == 'vincular' and not tid:
+            abort(400)
+        try:
+            resultado = aprovar_movimento(extrato_id, str(current_user.usuario), assinatura=prova['assinatura'],
+                acao=acao, lancamento_id=tid, descricao=request.form.get('descricao', ''),
+                categoria=request.form.get('categoria', ''), subcategoria=request.form.get('subcategoria', ''),
+                conferido=request.form.get('conferido') == 'sim')
+        except (ConciliacaoInvalida, IntegrityError) as exc:
+            db.session.rollback()
+            flash(str(exc) if not isinstance(exc, IntegrityError) else 'Conflito de aprovação. Atualize a revisão.', 'warning')
+            return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id, extrato_id=extrato_id), code=303)
+        except Exception:
+            db.session.rollback()
+            logger.exception('Falha na aprovação Smart Finance')
+            abort(500)
+        flash(f"{'Já aprovado' if resultado['ja_aprovado'] else 'Aprovado e conciliado'}: lançamento #{resultado['lancamento_id']}.", 'success')
+        return redirect(url_for('financeiro.smart_finance_revisar', conta_id=conta_id), code=303)
+    e, candidatos, sugestao, bloqueado = None, [], None, False
+    if extrato_id is not None:
+        e = E.query.filter_by(id=extrato_id, conta_bancaria_id=conta_id, ativo=True).one_or_none()
+        if e is None:
+            abort(404)
+        bloqueado = bool(e.conciliado or e.lancamento_id is not None or I.query.filter_by(extrato_id=e.id).first()
+                         or e.tipo_movimento not in ('credito', 'debito') or e.valor <= 0)
+        if not bloqueado:
+            candidatos = candidatos_exatos(e).all()
+            sugestao = sugerir_classificacoes(conta_id, [dict(status_previa='ja_importado', extrato_existente_id=e.id,
+                tipo_movimento=e.tipo_movimento, descricao=e.descricao, identificacao=e.documento,
+                documento=e.documento, data_movimento=e.data_movimento)])[0]
+            session['_sf_movimento_confirmacao'] = dict(conta=conta_id, extrato=e.id,
+                assinatura=assinatura_extrato(e), usuario=str(current_user.id))
+    pagina = max(1, request.args.get('pagina', 1, type=int))
+    fila = [] if e else E.query.filter_by(conta_bancaria_id=conta_id, ativo=True, conciliado=False).order_by(E.data_movimento, E.id).offset((pagina-1)*100).limit(101).all()
+    token = session.get('_csrf_smart_finance_previa')
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_smart_finance_previa'] = token
+    resposta = make_response(render_template('financeiro/conciliacao_bancaria/smart_finance_revisar.html',
+        conta=conta, extrato=e, candidatos=candidatos, sugestao=sugestao, bloqueado=bloqueado,
+        fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token,
+        categorias_sf=categorias_aprovacao(e) if e and not bloqueado else {},
+        descricao_padrao=descricao_bancaria(e) if e else ""))
+    resposta.headers['Cache-Control'] = 'no-store, private'
+    return resposta
 
 
 @bp_financeiro.route('/conciliacao-bancaria/upload', methods=['GET', 'POST'])
@@ -2750,7 +2941,11 @@ def dre():
                 dre_mes['mes_nome'] = data_ini_mes.strftime('%B').capitalize()
                 dre_mensal.append(dre_mes)
         
+        from app.financeiro.dre_receitas_service import previa_se_habilitada
+        previa_receitas = previa_se_habilitada(data_inicio, data_fim)
+
         return render_template('financeiro/dre/dashboard.html',
+                             previa_receitas=previa_receitas,
                              dre=dre_data,
                              dre_anterior=dre_anterior,
                              variacoes=variacoes,
@@ -2989,6 +3184,16 @@ def exportar_dre_excel():
             ws[f'B{row}'].alignment = Alignment(horizontal='right')
             ws[f'C{row}'].alignment = Alignment(horizontal='center')
         
+        from app.financeiro.dre_receitas_service import previa_se_habilitada, adicionar_previa_excel
+        previa_receitas = previa_se_habilitada(data_inicio, data_fim)
+        if previa_receitas is not None:
+            ws['A1'] = 'DRE LEGADA - NÃO HOMOLOGADA POR COMPETÊNCIA'
+            ws['A3'] = previa_receitas['aviso_legado']
+            ws.merge_cells('A3:C3')
+            ws['A3'].alignment = Alignment(wrap_text=True, vertical='center')
+            ws.row_dimensions[3].height = 60
+            adicionar_previa_excel(wb, previa_receitas)
+
         # Salvar
         output = BytesIO()
         wb.save(output)

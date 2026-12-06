@@ -35,13 +35,13 @@ def sincronizar_parcela_os_recebida(session, lancamento):
         raise SincronizacaoParcelaInvalida("Recebimento de OS sem data efetiva.")
 
     ordem = (session.query(OrdemServico)
-             .filter_by(id=os_id, ativo=True).with_for_update().one_or_none())
+             .filter_by(id=os_id, ativo=True).populate_existing().with_for_update().one_or_none())
     if ordem is None:
         raise SincronizacaoParcelaInvalida("OS inexistente ou inativa.")
     parcelas = (session.query(OrdemServicoParcela)
                 .filter_by(ordem_servico_id=os_id, ativo=True)
                 .order_by(OrdemServicoParcela.id)
-                .with_for_update().all())
+                .populate_existing().with_for_update().all())
     parcela = next((p for p in parcelas if p.id == parcela_id), None)
     if parcela is None:
         raise SincronizacaoParcelaInvalida("Título não corresponde à parcela ativa da OS.")

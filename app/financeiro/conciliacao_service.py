@@ -412,6 +412,8 @@ def executar_conciliacao_orm(
     usuario=None,
     observacoes=None,
     finalizador_transacional=None,
+    commit_proprio=True,
+    bloqueador_lancamentos=None,
 ):
     """
     Executa conciliacao usando uma sessao SQLAlchemy.
@@ -421,16 +423,22 @@ def executar_conciliacao_orm(
 
     Regras:
     - bloqueia o extrato e os lancamentos quando o banco suporta lock;
+    - permite bloqueador injetado para ordenar locks comerciais antes dos titulos;
     - considera conciliacoes ativas ja existentes;
     - valida toda a operacao antes de persistir;
     - cria ou atualiza o par extrato+lancamento;
-    - commit unico;
+    - commit unico por padrao;
+    - commit_proprio=False: apenas flush; chamador confirma a transacao;
+    - em ambos os modos, qualquer falha reverte toda a sessao;
+      nao continuar um lote apos erro;
     - rollback integral em qualquer falha;
     - por padrao nao altera status financeiro;
     - permite finalizador transacional opcional antes do commit.
     """
 
     try:
+        if type(commit_proprio) is not bool:
+            raise ConciliacaoInvalida("commit_proprio deve ser booleano.")
         try:
             chave_extrato = int(extrato_id)
         except (TypeError, ValueError):
@@ -450,6 +458,7 @@ def executar_conciliacao_orm(
             .filter(
                 extrato_model.id == chave_extrato
             )
+            .populate_existing()
             .with_for_update()
             .one_or_none()
         )
@@ -466,18 +475,21 @@ def executar_conciliacao_orm(
             }
         )
 
-        lancamentos_db = (
-            session.query(lancamento_model)
-            .filter(
-                lancamento_model.id.in_(
-                    ids_lancamentos
+        if bloqueador_lancamentos is not None:
+            lancamentos_db = bloqueador_lancamentos(session, ids_lancamentos)
+        else:
+            lancamentos_db = (
+                session.query(lancamento_model)
+                .filter(
+                    lancamento_model.id.in_(
+                        ids_lancamentos
+                    )
                 )
+                .order_by(lancamento_model.id)
+                .populate_existing()
+                .with_for_update()
+                .all()
             )
-            .order_by(lancamento_model.id)
-            .populate_existing()
-            .with_for_update()
-            .all()
-        )
 
         lancamentos_por_id = {
             item.id: item
@@ -493,6 +505,8 @@ def executar_conciliacao_orm(
                 item_model.extrato_id
                 == chave_extrato
             )
+            .order_by(item_model.id)
+            .populate_existing()
             .with_for_update()
             .all()
         )
@@ -522,6 +536,7 @@ def executar_conciliacao_orm(
                 ),
                 item_model.ativo.is_(True),
             )
+            .populate_existing()
             .all()
         )
 
@@ -709,7 +724,10 @@ def executar_conciliacao_orm(
                 usuario=usuario,
             )
 
-        session.commit()
+        if commit_proprio:
+            session.commit()
+        else:
+            session.flush()
 
         return ResultadoPersistenciaConciliacao(
             preparacao=preparacao,

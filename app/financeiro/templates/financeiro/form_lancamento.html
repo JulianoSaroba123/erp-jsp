@@ -124,17 +124,17 @@
                             </div>
 
 
-                            <!-- Composi??o do Valor -->
+                            <!-- Composição do Valor -->
                             <div class="col-12">
                                 <div class="card border mt-2 mb-2">
                                     <div class="card-body">
                                         <h6 class="mb-1">
                                             <i class="fas fa-coins me-2"></i>
-                                            Composi??o do valor
+                                            Composição do valor
                                         </h6>
 
                                         <small class="text-muted">
-                                            Informe acr?scimos ou descontos aplicados ao lan?amento.
+                                            Informe acréscimos ou descontos aplicados ao lançamento.
                                         </small>
 
                                         <div class="row g-3 mt-1">
@@ -210,7 +210,7 @@
                                        class="form-control"
                                        id="categoria"
                                        name="categoria"
-                                       value="{{ lancamento.categoria if lancamento else '' }}"
+                                       value="{{ (lancamento.categoria or '') if lancamento else '' }}"
                                        placeholder="Ex: Vendas, Aluguel, Materiais">
                             </div>
 
@@ -224,7 +224,7 @@
                                        class="form-control"
                                        id="subcategoria"
                                        name="subcategoria"
-                                       value="{{ lancamento.subcategoria if lancamento else '' }}"
+                                       value="{{ (lancamento.subcategoria or '') if lancamento else '' }}"
                                        placeholder="Subcategoria específica">
                             </div>
 
@@ -291,7 +291,7 @@
                                        class="form-control"
                                        id="numero_documento"
                                        name="numero_documento"
-                                       value="{{ lancamento.numero_documento if lancamento else '' }}"
+                                       value="{{ (lancamento.numero_documento or '') if lancamento else '' }}"
                                        placeholder="Ex: NF123, Boleto456">
                             </div>
 
@@ -422,7 +422,7 @@
                                           id="observacoes"
                                           name="observacoes"
                                           rows="3"
-                                          placeholder="Observações adicionais sobre este lançamento">{{ lancamento.observacoes if lancamento else '' }}</textarea>
+                                          placeholder="Observações adicionais sobre este lançamento">{{ (lancamento.observacoes or '') if lancamento else '' }}</textarea>
                             </div>
                         </div>
 

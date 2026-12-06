@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Reconhecimento de receitas | {{ ordem.numero }}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h2 class="h4 mb-1"><i class="fas fa-chart-line me-2"></i>Reconhecimento de receitas</h2><p class="text-muted mb-0">{{ ordem.numero }} · {{ ordem.titulo }} · Uso administrativo</p></div>
+    <a class="btn btn-outline-secondary" href="{{ url_for('ordem_servico.visualizar', id=ordem.id) }}"><i class="fas fa-arrow-left me-2"></i>Voltar à OS</a>
+  </div>
+  <div class="alert alert-info">Registre apenas etapas efetivamente executadas, com evidência e competência corretas. Estes registros não representam recebimento, emissão fiscal ou saldo bancário. A integração da DRE ainda está em homologação.</div>
+  <div class="row g-3 mb-4">
+    {% for rotulo, valor in [('Valor contratado', contratado), ('Receita reconhecida vigente', reconhecido), ('Limite ainda disponível', disponivel)] %}
+    <div class="col-md-4"><div class="card h-100 shadow-sm"><div class="card-body"><small class="text-muted">{{ rotulo }}</small><div class="h4 mb-0 mt-2">R$ {{ '%.2f'|format(valor)|replace('.', ',') }}</div></div></div></div>
+    {% endfor %}
+  </div>
+  {% if pode_registrar %}
+  <div class="card shadow-sm mb-4"><div class="card-header"><strong>Registrar etapa executada</strong></div><div class="card-body">
+    <form method="post" action="{{ url_for('ordem_servico.receita_etapas_os', id=ordem.id) }}">
+      <input type="hidden" name="csrf_receita" value="{{ csrf }}"><input type="hidden" name="chave_operacao" value="{{ chave }}">
+      <div class="row g-3">
+        <div class="col-md-3"><label for="competencia" class="form-label">Data de competência</label><input class="form-control" type="date" id="competencia" name="competencia" min="{{ ordem.data_abertura.isoformat() }}" max="{{ hoje.isoformat() }}" required></div>
+        <div class="col-md-3"><label for="valor" class="form-label">Valor reconhecido (R$)</label><input class="form-control" id="valor" name="valor" inputmode="decimal" placeholder="0,00" required maxlength="13"></div>
+        <div class="col-md-6"><label for="descricao" class="form-label">Etapa executada / evidência</label><input class="form-control" id="descricao" name="descricao" required maxlength="255"></div>
+      </div>
+      <div class="form-check mt-3"><input class="form-check-input" id="confirmar" type="checkbox" name="confirmar" value="sim" required><label class="form-check-label" for="confirmar">Confirmo a execução e o valor desta etapa.</label></div>
+      <button class="btn btn-primary mt-3" type="submit">Registrar reconhecimento</button>
+    </form></div></div>
+  {% else %}<div class="alert alert-secondary">Novo reconhecimento indisponível para esta OS ou limite contratual atingido. O histórico permanece consultável.</div>{% endif %}
+  <div class="card shadow-sm"><div class="card-header"><strong>Histórico de reconhecimento</strong></div><div class="card-body">
+    <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Competência</th><th>Etapa / responsável</th><th class="text-end">Valor</th><th>Situação</th><th>Estorno</th></tr></thead><tbody>
+      {% for etapa in etapas %}<tr><td>{{ etapa.data_competencia.strftime('%d/%m/%Y') }}</td><td>{{ etapa.descricao }}<div class="small text-muted">Usuário: {{ etapa.usuario }}</div></td><td class="text-end">R$ {{ '%.2f'|format(etapa.valor)|replace('.', ',') }}</td><td>{{ 'Vigente' if etapa.ativo else 'Estornada' }}</td><td>
+        {% if etapa.ativo %}<details><summary class="text-danger">Estornar etapa</summary><form method="post" action="{{ url_for('ordem_servico.estornar_receita_etapa', id=ordem.id, etapa_id=etapa.id) }}" class="mt-2">
+          <input type="hidden" name="csrf_receita" value="{{ csrf }}"><label class="form-label" for="motivo-{{ etapa.id }}">Motivo do estorno</label><textarea class="form-control" id="motivo-{{ etapa.id }}" name="motivo" maxlength="1000" required></textarea>
+          <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="conf-{{ etapa.id }}" name="confirmar" value="sim" required><label class="form-check-label" for="conf-{{ etapa.id }}">Confirmo o estorno desta etapa.</label></div><button class="btn btn-outline-danger btn-sm mt-2" type="submit">Confirmar estorno</button></form></details>
+        {% else %}<small>{{ etapa.motivo_estorno }}<br>Usuário: {{ etapa.usuario_estorno }}<br>{{ etapa.data_estorno.strftime('%d/%m/%Y %H:%M UTC') if etapa.data_estorno else 'Data indisponível' }}</small>{% endif %}
+      </td></tr>{% else %}<tr><td colspan="5" class="text-muted">Nenhuma etapa registrada. Isso não significa que não houve execução.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div></div>
+</div>
+{% endblock %}

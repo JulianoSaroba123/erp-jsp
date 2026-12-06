@@ -177,6 +177,10 @@
         </div>
     </div>
 
+{% if config.get('SMART_FINANCE_RECEITA_UI', false) and current_user.is_authenticated and current_user.tipo_usuario == 'admin' %}
+<div class="card info-card mb-4"><div class="card-header"><h5 class="mb-0">Reconhecimento de receitas</h5></div><div class="card-body"><p>Registre etapas executadas, separadamente dos recebimentos e custos.</p><a class="btn btn-primary" href="{{ url_for('ordem_servico.receita_etapas_os', id=ordem.id) }}"><i class="fas fa-chart-line me-2"></i>Gerenciar reconhecimento</a></div></div>
+{% endif %}
+
 {% if current_user.is_authenticated and current_user.tipo_usuario == 'admin' and custos_resumo %}
   {% with resumo=custos_resumo %}{% include 'os/custos_resumo.html' %}{% endwith %}
 {% endif %}

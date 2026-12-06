@@ -154,7 +154,9 @@
                                     <td>
                                         <strong>{{ lancamento.descricao }}</strong>
                                         <br><small>#{{ lancamento.id }} · {{ 'Ativo' if lancamento.ativo else 'Inativo' }}</small>
-                                        {% if lancamento.observacoes %}
+                                        {% if lancamento.observacoes and lancamento.origem == 'IMPORTACAO' and lancamento.observacoes.startswith('Smart Finance V1 | aprovação ') and lancamento.observacoes|length == ('Smart Finance V1 | aprovação '|length + 64) %}
+                                        <br><small class="text-muted">Importado e aprovado pelo Smart Finance</small>
+                                        {% elif lancamento.observacoes %}
                                         <br><small class="text-muted">{{ lancamento.observacoes[:50] }}{% if lancamento.observacoes|length > 50 %}...{% endif %}</small>
                                         {% endif %}
                                     </td>
