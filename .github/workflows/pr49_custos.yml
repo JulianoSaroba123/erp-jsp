@@ -5,6 +5,9 @@ on:
       - 'app/ordem_servico/**'
       - 'app/colaborador/**'
       - 'migrations/versions/20261028_01*'
+      - 'migrations/versions/20261204_01*'
+      - 'app/financeiro/**'
+      - 'scripts_manutencao/testes/test_smart_finance_*'
       - 'scripts_manutencao/testes/test_pr49*'
       - '.github/workflows/pr49_custos.yml'
       - 'docs/pr49-*'
@@ -101,16 +104,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compor árvore temporária com versão revisada da PR48 (sem merge)
+      - name: Conferir fundação de receitas já integrada (sem reaplicar PR48)
         run: |
-          git fetch origin bee214378a91c786111f86cc3cfbbe4edb03d416
-          git diff --binary 15a140a7e42da8ffbc60736a5c6fd35d72b0e798 FETCH_HEAD -- . ':!.github/workflows/pr46_os_financeiro.yml' > /tmp/pr48.patch
-          git apply --3way /tmp/pr48.patch
+          test -f migrations/versions/20261204_01_os_receita_etapas.py
+          test -f app/financeiro/dre_receitas_service.py
       - run: python -m pip install -r requirements.txt pytest
       - name: Custos, etapas e migrações coexistem sem reconhecimento ou caixa duplicado
         run: >-
           python -m pytest -q scripts_manutencao/testes/test_pr49_compat48.py
           scripts_manutencao/testes/test_pr49_custos.py
-          scripts_manutencao/testes/test_receita_etapas.py
-          scripts_manutencao/testes/test_fluxo_projecao.py
-          scripts_manutencao/testes/test_etapas_migration.py
+          scripts_manutencao/testes/test_pr49_migration.py
+          scripts_manutencao/testes/test_smart_finance_receita_model.py
+          scripts_manutencao/testes/test_smart_finance_receita_service.py
+          scripts_manutencao/testes/test_smart_finance_receita_ui.py
+          scripts_manutencao/testes/test_smart_finance_protecao_contratual.py
+          scripts_manutencao/testes/test_smart_finance_protecao_etapa_orm.py
+          scripts_manutencao/testes/test_smart_finance_receita_migration.py
+          scripts_manutencao/testes/test_smart_finance_dre_previa.py
+          scripts_manutencao/testes/test_projecao_recorrentes.py
+          scripts_manutencao/testes/test_provisao_recorrentes_orm.py
+          scripts_manutencao/testes/test_saldo_extrato_checkpoint.py
