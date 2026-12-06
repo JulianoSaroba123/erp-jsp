@@ -14,8 +14,6 @@ def bloquear_lancamentos_com_os(session, ids_lancamentos):
     escritor mudou um vínculo durante a aquisição dos locks, abortar em vez
     de adquirir uma nova OS fora da sequência ordenada.
     """
-    from app.ordem_servico.ordem_servico_model import OrdemServico, OrdemServicoParcela
-
     ids = sorted(set(ids_lancamentos))
     if not ids:
         return []
@@ -31,6 +29,7 @@ def bloquear_lancamentos_com_os(session, ids_lancamentos):
         }
         ids_os = sorted({os_id for os_id, _ in antes.values() if os_id is not None})
         if ids_os:
+            from app.ordem_servico.ordem_servico_model import OrdemServico, OrdemServicoParcela
             ordens = session.query(OrdemServico.id).filter(
                 OrdemServico.id.in_(ids_os)).order_by(
                 OrdemServico.id).with_for_update().all()
