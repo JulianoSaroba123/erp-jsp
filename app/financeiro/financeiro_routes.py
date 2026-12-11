@@ -20,7 +20,11 @@ import logging
 import hmac
 import secrets
 from app.extensoes import db
-from app.financeiro.financeiro_compat import status_eh_pago
+from app.financeiro.lancamento_financeiro_service import (
+    criar_lancamento_financeiro,
+    resolver_composicao_lancamento,
+    resolver_data_pagamento,
+)
 
 # Configurar logger
 logger = logging.getLogger(__name__)
@@ -70,75 +74,6 @@ def converter_valor_monetario(valor_str):
     except:
         return Decimal('0.00')
 
-
-
-def resolver_composicao_lancamento(form):
-    """Calcula a composicao financeira do lancamento."""
-
-    valor_original = converter_valor_monetario(
-        form.get("valor_original") or form.get("valor")
-    )
-
-    juros = converter_valor_monetario(
-        form.get("juros") or "0"
-    )
-
-    multa = converter_valor_monetario(
-        form.get("multa") or "0"
-    )
-
-    desconto = converter_valor_monetario(
-        form.get("desconto") or "0"
-    )
-
-    if valor_original <= 0:
-        raise ValueError(
-            "Valor original deve ser maior que zero."
-        )
-
-    if juros < 0 or multa < 0 or desconto < 0:
-        raise ValueError(
-            "Juros, multa e desconto nao podem ser negativos."
-        )
-
-    valor_final = (
-        valor_original
-        + juros
-        + multa
-        - desconto
-    ).quantize(Decimal("0.01"))
-
-    if valor_final <= 0:
-        raise ValueError(
-            "Valor final deve ser maior que zero."
-        )
-
-    return {
-        "valor": valor_final,
-        "valor_original": valor_original.quantize(
-            Decimal("0.01")
-        ),
-        "juros": juros.quantize(
-            Decimal("0.01")
-        ),
-        "multa": multa.quantize(
-            Decimal("0.01")
-        ),
-        "desconto": desconto.quantize(
-            Decimal("0.01")
-        ),
-    }
-
-
-def resolver_data_pagamento(status, data_pagamento_str, data_lancamento, data_existente=None):
-    """Mantém a data real de quitação e aplica fallback explícito quando necessário."""
-    if not status_eh_pago(status):
-        return data_existente
-
-    if data_pagamento_str:
-        return datetime.strptime(data_pagamento_str, '%Y-%m-%d').date()
-
-    return data_existente or data_lancamento
 
 
 @bp_financeiro.route('/')
@@ -425,91 +360,13 @@ def novo_lancamento():
 
 @bp_financeiro.route('/lancamentos/criar', methods=['POST'])
 def criar_lancamento():
-    """Cria novo lançamento financeiro."""
+    """Cria título pelo serviço financeiro compartilhado."""
     try:
-        # Dados do formulário
-        descricao = request.form.get('descricao')
-        valor_str = request.form.get('valor')
-        tipo = request.form.get('tipo')
-        categoria = request.form.get('categoria')
-        subcategoria = request.form.get('subcategoria')
-        data_lancamento_str = request.form.get('data_lancamento')
-        data_vencimento_str = request.form.get('data_vencimento')
-        data_pagamento_str = request.form.get('data_pagamento')
-        status = request.form.get('status', 'pendente')
-        observacoes = request.form.get('observacoes')
-        numero_documento = request.form.get('numero_documento')
-        forma_pagamento = request.form.get('forma_pagamento')
-        cliente_id = request.form.get('cliente_id')
-        fornecedor_id = request.form.get('fornecedor_id')
-        conta_bancaria_id = request.form.get('conta_bancaria_id')
-        centro_custo_id = request.form.get('centro_custo_id')
-        recorrente = bool(request.form.get('recorrente'))
-        frequencia = request.form.get('frequencia')
-        
-        # Validações básicas
-        if not descricao:
-            flash('Descrição é obrigatória', 'danger')
-            return redirect(url_for('financeiro.novo_lancamento'))
-        
-        if not valor_str:
-            flash('Valor é obrigatório', 'danger')
-            return redirect(url_for('financeiro.novo_lancamento'))
-        
-        if not tipo:
-            flash('Tipo é obrigatório', 'danger')
-            return redirect(url_for('financeiro.novo_lancamento'))
-        
-        # Conversões
-        try:
-            composicao = resolver_composicao_lancamento(
-                request.form
-            )
-        except ValueError as e:
-            flash(str(e), 'danger')
-            return redirect(
-                url_for('financeiro.novo_lancamento')
-            )
-
-        valor = composicao["valor"]
-        
-        # Datas
-        data_lancamento = datetime.strptime(data_lancamento_str, '%Y-%m-%d').date() if data_lancamento_str else date.today()
-        data_vencimento = datetime.strptime(data_vencimento_str, '%Y-%m-%d').date() if data_vencimento_str else None
-        data_pagamento = resolver_data_pagamento(status, data_pagamento_str, data_lancamento)
-        
-        # Criar lançamento
-        lancamento = LancamentoFinanceiro(
-            descricao=descricao,
-            valor=valor,
-            valor_original=composicao["valor_original"],
-            juros=composicao["juros"],
-            multa=composicao["multa"],
-            desconto=composicao["desconto"],
-            tipo=tipo,
-            categoria=categoria,
-            subcategoria=subcategoria,
-            data_lancamento=data_lancamento,
-            data_vencimento=data_vencimento,
-            data_pagamento=data_pagamento,
-            status=status,
-            observacoes=observacoes,
-            numero_documento=numero_documento,
-            forma_pagamento=forma_pagamento,
-            cliente_id=int(cliente_id) if cliente_id else None,
-            fornecedor_id=int(fornecedor_id) if fornecedor_id else None,
-            conta_bancaria_id=int(conta_bancaria_id) if conta_bancaria_id else None,
-            centro_custo_id=int(centro_custo_id) if centro_custo_id else None,
-            recorrente=recorrente,
-            frequencia=frequencia if recorrente else None
-        )
-        
-        db.session.add(lancamento)
+        lancamento = criar_lancamento_financeiro(db.session, request.form)
+        descricao = lancamento.descricao
         db.session.commit()
-        
         flash(f'Lançamento "{descricao}" criado com sucesso!', 'success')
         return redirect(url_for('financeiro.listar_lancamentos'))
-    
     except Exception as e:
         db.session.rollback()
         flash(f'Erro ao criar lançamento: {str(e)}', 'danger')
