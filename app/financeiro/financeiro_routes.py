@@ -1627,7 +1627,8 @@ def smart_finance_importar():
 
 @bp_financeiro.route('/conciliacao-bancaria/smart-finance/revisar', methods=['GET', 'POST'])
 def smart_finance_revisar():
-    from flask import make_response
+    from flask import make_response, current_app
+    from app.financeiro.smart_finance_formulario_service import CAMPOS_EDITAVEIS_SF
     from app.financeiro.financeiro_model import ExtratoBancario as E, ConciliacaoBancariaItem as I
     from app.financeiro.smart_finance_operacao_service import aprovar_movimento, assinatura_extrato, candidatos_exatos, categorias_aprovacao, descricao_bancaria
     from app.financeiro.smart_finance_sugestoes_service import sugerir_classificacoes
@@ -1635,6 +1636,7 @@ def smart_finance_revisar():
     from sqlalchemy.exc import IntegrityError
     if not _smart_finance_aprovacao_disponivel():
         abort(403)
+    v11_habilitado = current_app.config.get('SMART_FINANCE_V11_UI') is True
     params = request.form if request.method == 'POST' else request.args
     conta_id = params.get('conta_id', type=int)
     extrato_id = params.get('extrato_id', type=int)
@@ -1649,6 +1651,23 @@ def smart_finance_revisar():
                 or prova.get('usuario') != str(current_user.id)):
             abort(400)
         acao = request.form.get('acao', '')
+        campos_formulario = None
+        v11_post = acao == 'criar_v11'
+        if v11_post:
+            if not v11_habilitado:
+                abort(403)
+            if prova.get('formulario_v11') is not True:
+                abort(400)
+            permitidos = {'conta_id', 'extrato_id', 'csrf_smart_finance', 'acao', 'conferido',
+                          'descricao', 'categoria', 'subcategoria', *CAMPOS_EDITAVEIS_SF}
+            if (set(request.form) - permitidos or request.files
+                    or any(len(request.form.getlist(k)) != 1 for k in request.form)):
+                abort(400)
+            campos_formulario = {k: request.form.get(k, '') for k in CAMPOS_EDITAVEIS_SF}
+            acao = 'criar'
+        elif prova.get('formulario_v11') is True and acao == 'criar':
+            # Não descartar silenciosamente os campos da revisão V1.1.
+            abort(400)
         tid = request.form.get('lancamento_id', type=int)
         if acao == 'criar' and request.form.get('lancamento_id'):
             abort(400)
@@ -1658,7 +1677,7 @@ def smart_finance_revisar():
             resultado = aprovar_movimento(extrato_id, str(current_user.usuario), assinatura=prova['assinatura'],
                 acao=acao, lancamento_id=tid, descricao=request.form.get('descricao', ''),
                 categoria=request.form.get('categoria', ''), subcategoria=request.form.get('subcategoria', ''),
-                conferido=request.form.get('conferido') == 'sim')
+                conferido=request.form.get('conferido') == 'sim', campos_formulario=campos_formulario)
         except (ConciliacaoInvalida, IntegrityError) as exc:
             db.session.rollback()
             flash(str(exc) if not isinstance(exc, IntegrityError) else 'Conflito de aprovação. Atualize a revisão.', 'warning')
@@ -1691,7 +1710,10 @@ def smart_finance_revisar():
         session['_csrf_smart_finance_previa'] = token
     categorias_sf = categorias_aprovacao(e) if e and not bloqueado else {}
     descricao_padrao = descricao_bancaria(e) if e else ""
-    modo_previa_formulario = request.args.get('visualizar_formulario') == '1'
+    modo_consulta = request.args.get('visualizar_formulario') == '1'
+    modo_legado = request.args.get('formulario_legado') == '1'
+    modo_gravacao_v11 = v11_habilitado and not modo_legado and not modo_consulta
+    modo_previa_formulario = modo_consulta or modo_gravacao_v11
     dados_formulario_sf, erro_formulario_sf = None, None
     cadastros_formulario_sf = dict(clientes=[], fornecedores=[], centros_custo=[])
     if modo_previa_formulario and e and not bloqueado and not candidatos:
@@ -1707,6 +1729,10 @@ def smart_finance_revisar():
                     e, sugestao, categorias_sf, descricao_padrao=descricao_padrao,
                 )
                 cadastros_formulario_sf = consultar_cadastros_formulario_sf(e, dados_formulario_sf)
+                if modo_gravacao_v11 and categorias_sf:
+                    session['_sf_movimento_confirmacao'] = dict(
+                        session['_sf_movimento_confirmacao'], formulario_v11=True,
+                    )
             except ValueError as exc:
                 dados_formulario_sf = None
                 erro_formulario_sf = str(exc)
@@ -1715,7 +1741,8 @@ def smart_finance_revisar():
         fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token,
         categorias_sf=categorias_sf, descricao_padrao=descricao_padrao,
         modo_previa_formulario=modo_previa_formulario, dados_formulario_sf=dados_formulario_sf,
-        erro_formulario_sf=erro_formulario_sf, cadastros_formulario_sf=cadastros_formulario_sf))
+        erro_formulario_sf=erro_formulario_sf, cadastros_formulario_sf=cadastros_formulario_sf,
+        modo_gravacao_v11=modo_gravacao_v11, v11_habilitado=v11_habilitado))
     resposta.headers['Cache-Control'] = 'no-store, private'
     return resposta
 
