@@ -62,16 +62,7 @@ def montar_dados_formulario_sf(extrato, sugestao, catalogo, *, descricao_padrao)
         except ValueError:
             # Não sugerir um par histórico que já não é permitido.
             pass
-    referencia = _texto_exibicao(extrato.documento)
     identificador = _texto_exibicao(extrato.identificador_externo)
-    observacoes = [
-        f'Referência bancária: extrato #{extrato.id}.',
-        f'Descrição original: {_texto_exibicao(extrato.descricao)}',
-    ]
-    if referencia:
-        observacoes.append(f'Documento/favorecido informado pelo banco: {referencia}')
-    if identificador:
-        observacoes.append(f'Identificador externo: {identificador}')
     moeda = f'{valor:,.2f}'.translate(str.maketrans({',': '.', '.': ','}))
     return SimpleNamespace(
         descricao=descricao or f'Movimentação bancária #{extrato.id}',
@@ -88,7 +79,7 @@ def montar_dados_formulario_sf(extrato, sugestao, catalogo, *, descricao_padrao)
         numero_documento=identificador if 0 < len(identificador) <= 50 else None,
         cliente_id=None, fornecedor_id=None, centro_custo_id=None,
         recorrente=False, frequencia=None,
-        observacoes='\n'.join(observacoes),
+        observacoes=referencia_bancaria_sf(extrato),
     )
 
 def _nome_chave(valor):
@@ -170,3 +161,62 @@ def consultar_cadastros_formulario_sf(extrato, dados, *, session=None):
         fornecedores=[SimpleNamespace(id=r.id, nome=r.nome) for r in fornecedores if _cadastro_disponivel(r)],
         centros_custo=centros,
     )
+
+def referencia_bancaria_sf(extrato):
+    """Referência derivada no servidor, independente das observações editáveis."""
+    referencia = _texto_exibicao(extrato.documento)
+    identificador = _texto_exibicao(extrato.identificador_externo)
+    observacoes = [
+        f'Referência bancária: extrato #{extrato.id}.',
+        f'Descrição original: {_texto_exibicao(extrato.descricao)}',
+    ]
+    if referencia:
+        observacoes.append(f'Documento/favorecido informado pelo banco: {referencia}')
+    if identificador:
+        observacoes.append(f'Identificador externo: {identificador}')
+    return '\n'.join(observacoes)
+
+CAMPOS_EDITAVEIS_SF = (
+    'data_vencimento', 'numero_documento', 'forma_pagamento',
+    'cliente_id', 'fornecedor_id', 'centro_custo_id', 'observacoes',
+)
+FORMAS_PAGAMENTO_SF = frozenset((
+    '', 'dinheiro', 'cartao_credito', 'cartao_debito', 'transferencia',
+    'pix', 'boleto', 'cheque',
+))
+
+
+def normalizar_campos_formulario_sf(campos):
+    """Somente os campos editáveis; representação estável para a prova de repetição."""
+    if not isinstance(campos, dict) or set(campos) - set(CAMPOS_EDITAVEIS_SF):
+        raise ValueError('Campos não autorizados no formulário bancário.')
+    limites = dict(data_vencimento=10, numero_documento=50, forma_pagamento=50,
+                   cliente_id=10, fornecedor_id=10, centro_custo_id=10, observacoes=4000)
+    resultado = {}
+    for campo in CAMPOS_EDITAVEIS_SF:
+        valor = campos.get(campo, '')
+        if not isinstance(valor, str) or '\x00' in valor or len(valor) > limites[campo]:
+            raise ValueError(f'Campo inválido: {campo}.')
+        resultado[campo] = valor.strip()
+    if resultado['forma_pagamento'] not in FORMAS_PAGAMENTO_SF:
+        raise ValueError('Forma de pagamento inválida.')
+    return resultado
+
+
+def validar_cadastros_gravacao_sf(session, campos):
+    """Revalida cadastros oferecidos na prévia, inclusive o status de bloqueio."""
+    from app.cliente.cliente_model import Cliente
+    from app.fornecedor.fornecedor_model import Fornecedor
+    from app.financeiro.lancamento_financeiro_service import _id
+
+    with session.no_autoflush:
+        for campo, modelo, nome in (
+            ('cliente_id', Cliente, 'Cliente'),
+            ('fornecedor_id', Fornecedor, 'Fornecedor'),
+        ):
+            identificador = _id(campos.get(campo), nome)
+            if identificador is None:
+                continue
+            registro = session.query(modelo).filter_by(id=identificador).populate_existing().with_for_update().one_or_none()
+            if registro is None or not _cadastro_disponivel(registro):
+                raise ValueError(f'{nome} inexistente, inativo ou bloqueado.')
