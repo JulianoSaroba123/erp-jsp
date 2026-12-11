@@ -3,6 +3,8 @@
 O resultado é uma projeção para o template compartilhado, nunca um título.
 A aprovação continua sendo responsabilidade do fluxo bancário existente.
 """
+import re
+import unicodedata
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -87,4 +89,84 @@ def montar_dados_formulario_sf(extrato, sugestao, catalogo, *, descricao_padrao)
         cliente_id=None, fornecedor_id=None, centro_custo_id=None,
         recorrente=False, frequencia=None,
         observacoes='\n'.join(observacoes),
+    )
+
+def _nome_chave(valor):
+    # Preserva acentos e pontuação; não usa aproximação nem substring.
+    return ' '.join(unicodedata.normalize('NFC', str(valor or '')).casefold().split())
+
+
+def _documento_chave(valor):
+    texto = str(valor or '').strip()
+    if not re.fullmatch(r'[0-9./-]+', texto):
+        return None
+    digitos = re.sub(r'[^0-9]', '', texto)
+    if len(digitos) not in (11, 14) or len(set(digitos)) == 1:
+        return None
+    return digitos
+
+
+def _cadastro_disponivel(registro):
+    return registro.ativo is True and _nome_chave(registro.status) == 'ativo'
+
+
+def sugerir_favorecido(documento_bancario, registros, *, cliente):
+    """Sugere apenas identidade exata e única; nunca cria ou vincula registros.
+
+    Considera colisões inclusive com inativos/bloqueados. O documento do
+    banco é somente indício de identidade, sujeito à conferência humana.
+    """
+    doc = _documento_chave(documento_bancario)
+    nome = _nome_chave(documento_bancario)
+    nomes_validos = len(nome) >= 7 and len(nome.split()) >= 2
+    candidatos = []
+    for registro in registros:
+        campo_doc = 'cpf_cnpj' if cliente else 'cnpj_cpf'
+        aliases = [registro.nome, registro.nome_fantasia]
+        if cliente:
+            aliases.append(registro.razao_social)
+        if doc:
+            coincide = doc == _documento_chave(getattr(registro, campo_doc))
+        else:
+            coincide = nomes_validos and nome in {_nome_chave(a) for a in aliases if a}
+        if coincide:
+            candidatos.append(registro)
+    if len(candidatos) != 1 or not _cadastro_disponivel(candidatos[0]):
+        return None
+    return candidatos[0].id
+
+
+def consultar_cadastros_formulario_sf(extrato, dados, *, session=None):
+    """Catálogos reais e sugestão direcional; somente leitura, sem autoflush.
+
+    IDs de centros de custo nunca são inferidos pelo nome do favorecido.
+    """
+    from app.extensoes import db
+    from app.cliente.cliente_model import Cliente
+    from app.fornecedor.fornecedor_model import Fornecedor
+    from app.financeiro.financeiro_model import CentroCusto
+
+    if session is None:
+        session = db.session
+    with session.no_autoflush:
+        clientes = session.query(
+            Cliente.id, Cliente.nome, Cliente.nome_fantasia, Cliente.razao_social,
+            Cliente.cpf_cnpj, Cliente.ativo, Cliente.status,
+        ).order_by(Cliente.nome, Cliente.id).all()
+        fornecedores = session.query(
+            Fornecedor.id, Fornecedor.nome, Fornecedor.nome_fantasia,
+            Fornecedor.cnpj_cpf, Fornecedor.ativo, Fornecedor.status,
+        ).order_by(Fornecedor.nome, Fornecedor.id).all()
+        centros = session.query(CentroCusto.id, CentroCusto.codigo, CentroCusto.nome).filter(
+            CentroCusto.ativo.is_(True),
+        ).order_by(CentroCusto.codigo, CentroCusto.id).all()
+
+    credito = extrato.tipo_movimento == 'credito'
+    dados.cliente_id = sugerir_favorecido(extrato.documento, clientes, cliente=True) if credito else None
+    dados.fornecedor_id = sugerir_favorecido(extrato.documento, fornecedores, cliente=False) if not credito else None
+    # Não expõe documentos fiscais no template: somente id e nome.
+    return dict(
+        clientes=[SimpleNamespace(id=r.id, nome=r.nome) for r in clientes if _cadastro_disponivel(r)],
+        fornecedores=[SimpleNamespace(id=r.id, nome=r.nome) for r in fornecedores if _cadastro_disponivel(r)],
+        centros_custo=centros,
     )
