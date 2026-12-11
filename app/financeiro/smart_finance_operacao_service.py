@@ -240,7 +240,8 @@ def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=No
                 )
             except ValueError as exc:
                 raise ConciliacaoInvalida(
-                    f'Dados financeiros inválidos: {exc}'
+                    f'Dados financeiros inválidos: {exc}' if campos_v11 is not None
+                    else f'Selecione categoria e subcategoria válidas para este movimento. {exc}'
                 ) from exc
             anterior = None
             comercial = False
