@@ -23,7 +23,7 @@
                                 <input type="text"
                                        class="form-control valor-monetario"
                                        id="valor"
-                                       name="valor"
+                                       name="valor"{% if modo_bancario|default(false) %} disabled{% endif %}
                                        value="{% if dados %}{{ dados.valor_formatado }}{% endif %}"
                                        required
                                        placeholder="R$ 0,00">
@@ -35,7 +35,7 @@
                                     <i class="fas fa-tag me-1"></i>
                                     Tipo *
                                 </label>
-                                <select class="form-select" id="tipo" name="tipo" required>
+                                <select class="form-select" id="tipo" name="tipo"{% if modo_bancario|default(false) %} disabled{% endif %} required>
                                     <option value="">Selecione o tipo</option>
                                     <option value="receita" {% if dados and dados.tipo == 'receita' %}selected{% endif %}>Receita</option>
                                     <option value="despesa" {% if dados and dados.tipo == 'despesa' %}selected{% endif %}>Despesa</option>
@@ -69,7 +69,7 @@
                                                 <input type="text"
                                                        class="form-control valor-monetario"
                                                        id="valor_original"
-                                                       name="valor_original"
+                                                       name="valor_original"{% if modo_bancario|default(false) %} disabled{% endif %}
                                                        value="{% if dados and dados.valor_original is not none %}R$ {{ '%.2f'|format(dados.valor_original)|replace('.', ',') }}{% elif dados %}{{ dados.valor_formatado }}{% endif %}"
                                                        placeholder="R$ 0,00">
                                             </div>
@@ -83,7 +83,7 @@
                                                 <input type="text"
                                                        class="form-control valor-monetario"
                                                        id="juros"
-                                                       name="juros"
+                                                       name="juros"{% if modo_bancario|default(false) %} disabled{% endif %}
                                                        value="{% if dados and dados.juros %}R$ {{ '%.2f'|format(dados.juros)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
                                                        placeholder="R$ 0,00">
                                             </div>
@@ -97,7 +97,7 @@
                                                 <input type="text"
                                                        class="form-control valor-monetario"
                                                        id="multa"
-                                                       name="multa"
+                                                       name="multa"{% if modo_bancario|default(false) %} disabled{% endif %}
                                                        value="{% if dados and dados.multa %}R$ {{ '%.2f'|format(dados.multa)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
                                                        placeholder="R$ 0,00">
                                             </div>
@@ -111,7 +111,7 @@
                                                 <input type="text"
                                                        class="form-control valor-monetario"
                                                        id="desconto"
-                                                       name="desconto"
+                                                       name="desconto"{% if modo_bancario|default(false) %} disabled{% endif %}
                                                        value="{% if dados and dados.desconto %}R$ {{ '%.2f'|format(dados.desconto)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
                                                        placeholder="R$ 0,00">
                                             </div>
@@ -127,12 +127,21 @@
                                     <i class="fas fa-folder me-1"></i>
                                     Categoria
                                 </label>
+                                {% if catalogo_formulario is defined %}
+                                <select class="form-select" id="categoria" name="categoria" required>
+                                    <option value="">Selecione uma categoria</option>
+                                    {% for opcao in catalogo_formulario %}
+                                    <option value="{{ opcao }}" {% if dados.categoria == opcao %}selected{% endif %}>{{ opcao }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% else %}
                                 <input type="text"
                                        class="form-control"
                                        id="categoria"
                                        name="categoria"
                                        value="{{ (dados.categoria or '') if dados else '' }}"
                                        placeholder="Ex: Vendas, Aluguel, Materiais">
+                                {% endif %}
                             </div>
 
                             <!-- Subcategoria -->
@@ -141,12 +150,21 @@
                                     <i class="fas fa-folder-open me-1"></i>
                                     Subcategoria
                                 </label>
+                                {% if catalogo_formulario is defined %}
+                                <select class="form-select" id="subcategoria" name="subcategoria">
+                                    <option value="">Sem subcategoria</option>
+                                    {% for opcao in catalogo_formulario.get(dados.categoria or '', []) %}
+                                    <option value="{{ opcao }}" {% if dados.subcategoria == opcao %}selected{% endif %}>{{ opcao }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% else %}
                                 <input type="text"
                                        class="form-control"
                                        id="subcategoria"
                                        name="subcategoria"
                                        value="{{ (dados.subcategoria or '') if dados else '' }}"
                                        placeholder="Subcategoria específica">
+                                {% endif %}
                             </div>
 
                             <!-- Status -->
@@ -155,7 +173,7 @@
                                     <i class="fas fa-flag me-1"></i>
                                     Status
                                 </label>
-                                <select class="form-select" id="status" name="status">
+                                <select class="form-select" id="status" name="status"{% if modo_bancario|default(false) %} disabled{% endif %}>
                                     <option value="pendente" {% if not dados or dados.status == 'pendente' %}selected{% endif %}>Pendente</option>
                                     <option value="pago" {% if dados and dados.status == 'pago' %}selected{% endif %}>Pago</option>
                                     <option value="recebido" {% if dados and dados.status == 'recebido' %}selected{% endif %}>Recebido</option>
@@ -172,7 +190,7 @@
                                 <input type="date"
                                        class="form-control"
                                        id="data_lancamento"
-                                       name="data_lancamento"
+                                       name="data_lancamento"{% if modo_bancario|default(false) %} disabled{% endif %}
                                        value="{% if dados %}{{ dados.data_lancamento.strftime('%Y-%m-%d') }}{% else %}{{ now().strftime('%Y-%m-%d') }}{% endif %}">
                             </div>
 
@@ -198,7 +216,7 @@
                                 <input type="date"
                                        class="form-control"
                                        id="data_pagamento"
-                                       name="data_pagamento"
+                                       name="data_pagamento"{% if modo_bancario|default(false) %} disabled{% endif %}
                                        value="{% if dados and dados.data_pagamento %}{{ dados.data_pagamento.strftime('%Y-%m-%d') }}{% endif %}">
                             </div>
 
@@ -272,7 +290,7 @@
                                     <i class="fas fa-university me-1"></i>
                                     Conta Bancária
                                 </label>
-                                <select class="form-select" id="conta_bancaria_id" name="conta_bancaria_id">
+                                <select class="form-select" id="conta_bancaria_id" name="conta_bancaria_id"{% if modo_bancario|default(false) %} disabled{% endif %}>
                                     <option value="">Nenhuma</option>
                                     {% if contas_bancarias %}
                                     {% for conta in contas_bancarias %}
@@ -310,7 +328,7 @@
                                     <input class="form-check-input"
                                            type="checkbox"
                                            id="recorrente"
-                                           name="recorrente"
+                                           name="recorrente"{% if modo_bancario|default(false) %} disabled{% endif %}
                                            {% if dados and dados.recorrente %}checked{% endif %}>
                                     <label class="form-check-label" for="recorrente">
                                         <i class="fas fa-repeat me-1"></i>
