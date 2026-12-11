@@ -83,7 +83,7 @@ def test_resolve_par_canonico_e_valida_pai():
         construir_catalogo('transferencia', [], [])
 
 
-def test_consulta_sem_flush_commit_rollback(monkeypatch):
+def test_consulta_sem_flush_commit_rollback():
     # Usa o contrato da sessão para demonstrar que apenas SELECTs são pedidos.
     from app.financeiro.financeiro_model import CategoriaFinanceira, LancamentoFinanceiro
 
@@ -118,7 +118,7 @@ def test_consulta_sem_flush_commit_rollback(monkeypatch):
 
         def query(self, *campos):
             assert self.dentro
-            if campos == (CategoriaFinanceira,):
+            if len(campos) == 1 and campos[0] is CategoriaFinanceira:
                 return Query([cat(1, 'Material')])
             assert len(campos) == 3
             assert campos[0] is LancamentoFinanceiro.tipo
