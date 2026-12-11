@@ -92,7 +92,7 @@ def _id(valor, campo):
 
 
 def _texto(valor, campo, limite=None, *, obrigatorio=False):
-    if valor is not None and not isinstance(valor, str):
+    if valor is not None and (not isinstance(valor, str) or '\x00' in valor):
         raise ValueError(f'{campo} inválido.')
     if obrigatorio and not (valor or '').strip():
         raise ValueError(f'{campo} é obrigatória.')
@@ -180,11 +180,35 @@ def preparar_lancamento(form, *, extrato=None, usuario=None, catalogo=None,
     return resultado
 
 
+def _validar_relacionamentos(session, atributos):
+    """Valida referências opcionais antes de inserir; não cria cadastros."""
+    from app.cliente.cliente_model import Cliente
+    from app.fornecedor.fornecedor_model import Fornecedor
+    from app.financeiro.financeiro_model import ContaBancaria, CentroCusto
+
+    referencias = (
+        ('cliente_id', Cliente, 'Cliente', {}),
+        ('fornecedor_id', Fornecedor, 'Fornecedor', {}),
+        ('conta_bancaria_id', ContaBancaria, 'Conta bancária', {'ativa': True}),
+        ('centro_custo_id', CentroCusto, 'Centro de custo', {}),
+    )
+    with session.no_autoflush:
+        for campo, modelo, nome, filtros in referencias:
+            identificador = atributos[campo]
+            if identificador is None:
+                continue
+            if session.query(modelo).filter_by(
+                id=identificador, ativo=True, **filtros
+            ).one_or_none() is None:
+                raise ValueError(f'{nome} inexistente ou inativo.')
+
+
 def criar_lancamento_financeiro(session, form, **contexto):
     """Adiciona e executa flush, sem commit nem rollback próprios."""
     from app.financeiro.financeiro_model import LancamentoFinanceiro
 
     atributos = preparar_lancamento(form, **contexto)
+    _validar_relacionamentos(session, atributos)
     lancamento = LancamentoFinanceiro(**atributos)
     session.add(lancamento)
     session.flush()
