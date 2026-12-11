@@ -1,0 +1,349 @@
+                        <div class="row g-3">
+                            <!-- Descrição -->
+                            <div class="col-md-6">
+                                <label for="descricao" class="form-label">
+                                    <i class="fas fa-align-left me-1"></i>
+                                    Descrição *
+                                </label>
+                                <input type="text"
+                                       class="form-control"
+                                       id="descricao"
+                                       name="descricao"
+                                       value="{{ dados.descricao if dados else '' }}"
+                                       required
+                                       placeholder="Descrição do lançamento">
+                            </div>
+
+                            <!-- Valor -->
+                            <div class="col-md-3">
+                                <label for="valor" class="form-label">
+                                    <i class="fas fa-dollar-sign me-1"></i>
+                                    Valor *
+                                </label>
+                                <input type="text"
+                                       class="form-control valor-monetario"
+                                       id="valor"
+                                       name="valor"
+                                       value="{% if dados %}{{ dados.valor_formatado }}{% endif %}"
+                                       required
+                                       placeholder="R$ 0,00">
+                            </div>
+
+                            <!-- Tipo -->
+                            <div class="col-md-3">
+                                <label for="tipo" class="form-label">
+                                    <i class="fas fa-tag me-1"></i>
+                                    Tipo *
+                                </label>
+                                <select class="form-select" id="tipo" name="tipo" required>
+                                    <option value="">Selecione o tipo</option>
+                                    <option value="receita" {% if dados and dados.tipo == 'receita' %}selected{% endif %}>Receita</option>
+                                    <option value="despesa" {% if dados and dados.tipo == 'despesa' %}selected{% endif %}>Despesa</option>
+                                    <option value="conta_receber" {% if dados and dados.tipo == 'conta_receber' %}selected{% endif %}>Conta a Receber</option>
+                                    <option value="conta_pagar" {% if dados and dados.tipo == 'conta_pagar' %}selected{% endif %}>Conta a Pagar</option>
+                                </select>
+                            </div>
+
+
+                            <!-- Composição do Valor -->
+                            <div class="col-12">
+                                <div class="card border mt-2 mb-2">
+                                    <div class="card-body">
+                                        <h6 class="mb-1">
+                                            <i class="fas fa-coins me-2"></i>
+                                            Composição do valor
+                                        </h6>
+
+                                        <small class="text-muted">
+                                            Informe acréscimos ou descontos aplicados ao lançamento.
+                                        </small>
+
+                                        <div class="row g-3 mt-1">
+
+                                            <div class="col-md-3">
+                                                <label for="valor_original"
+                                                       class="form-label">
+                                                    Valor original
+                                                </label>
+
+                                                <input type="text"
+                                                       class="form-control valor-monetario"
+                                                       id="valor_original"
+                                                       name="valor_original"
+                                                       value="{% if dados and dados.valor_original is not none %}R$ {{ '%.2f'|format(dados.valor_original)|replace('.', ',') }}{% elif dados %}{{ dados.valor_formatado }}{% endif %}"
+                                                       placeholder="R$ 0,00">
+                                            </div>
+
+                                            <div class="col-md-3">
+                                                <label for="juros"
+                                                       class="form-label">
+                                                    Juros
+                                                </label>
+
+                                                <input type="text"
+                                                       class="form-control valor-monetario"
+                                                       id="juros"
+                                                       name="juros"
+                                                       value="{% if dados and dados.juros %}R$ {{ '%.2f'|format(dados.juros)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
+                                                       placeholder="R$ 0,00">
+                                            </div>
+
+                                            <div class="col-md-3">
+                                                <label for="multa"
+                                                       class="form-label">
+                                                    Multa
+                                                </label>
+
+                                                <input type="text"
+                                                       class="form-control valor-monetario"
+                                                       id="multa"
+                                                       name="multa"
+                                                       value="{% if dados and dados.multa %}R$ {{ '%.2f'|format(dados.multa)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
+                                                       placeholder="R$ 0,00">
+                                            </div>
+
+                                            <div class="col-md-3">
+                                                <label for="desconto"
+                                                       class="form-label">
+                                                    Desconto
+                                                </label>
+
+                                                <input type="text"
+                                                       class="form-control valor-monetario"
+                                                       id="desconto"
+                                                       name="desconto"
+                                                       value="{% if dados and dados.desconto %}R$ {{ '%.2f'|format(dados.desconto)|replace('.', ',') }}{% else %}R$ 0,00{% endif %}"
+                                                       placeholder="R$ 0,00">
+                                            </div>
+
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+<!-- Categoria -->
+                            <div class="col-md-4">
+                                <label for="categoria" class="form-label">
+                                    <i class="fas fa-folder me-1"></i>
+                                    Categoria
+                                </label>
+                                <input type="text"
+                                       class="form-control"
+                                       id="categoria"
+                                       name="categoria"
+                                       value="{{ (dados.categoria or '') if dados else '' }}"
+                                       placeholder="Ex: Vendas, Aluguel, Materiais">
+                            </div>
+
+                            <!-- Subcategoria -->
+                            <div class="col-md-4">
+                                <label for="subcategoria" class="form-label">
+                                    <i class="fas fa-folder-open me-1"></i>
+                                    Subcategoria
+                                </label>
+                                <input type="text"
+                                       class="form-control"
+                                       id="subcategoria"
+                                       name="subcategoria"
+                                       value="{{ (dados.subcategoria or '') if dados else '' }}"
+                                       placeholder="Subcategoria específica">
+                            </div>
+
+                            <!-- Status -->
+                            <div class="col-md-4">
+                                <label for="status" class="form-label">
+                                    <i class="fas fa-flag me-1"></i>
+                                    Status
+                                </label>
+                                <select class="form-select" id="status" name="status">
+                                    <option value="pendente" {% if not dados or dados.status == 'pendente' %}selected{% endif %}>Pendente</option>
+                                    <option value="pago" {% if dados and dados.status == 'pago' %}selected{% endif %}>Pago</option>
+                                    <option value="recebido" {% if dados and dados.status == 'recebido' %}selected{% endif %}>Recebido</option>
+                                    <option value="cancelado" {% if dados and dados.status == 'cancelado' %}selected{% endif %}>Cancelado</option>
+                                </select>
+                            </div>
+
+                            <!-- Data de Lançamento -->
+                            <div class="col-md-3">
+                                <label for="data_lancamento" class="form-label">
+                                    <i class="fas fa-calendar me-1"></i>
+                                    Data do Lançamento
+                                </label>
+                                <input type="date"
+                                       class="form-control"
+                                       id="data_lancamento"
+                                       name="data_lancamento"
+                                       value="{% if dados %}{{ dados.data_lancamento.strftime('%Y-%m-%d') }}{% else %}{{ now().strftime('%Y-%m-%d') }}{% endif %}">
+                            </div>
+
+                            <!-- Data de Vencimento -->
+                            <div class="col-md-3">
+                                <label for="data_vencimento" class="form-label">
+                                    <i class="fas fa-calendar-alt me-1"></i>
+                                    Data de Vencimento
+                                </label>
+                                <input type="date"
+                                       class="form-control"
+                                       id="data_vencimento"
+                                       name="data_vencimento"
+                                       value="{% if dados and dados.data_vencimento %}{{ dados.data_vencimento.strftime('%Y-%m-%d') }}{% endif %}">
+                            </div>
+
+                            <!-- Data de Pagamento -->
+                            <div class="col-md-3" id="campo_data_pagamento">
+                                <label for="data_pagamento" class="form-label">
+                                    <i class="fas fa-calendar-check me-1"></i>
+                                    Data de Pagamento
+                                </label>
+                                <input type="date"
+                                       class="form-control"
+                                       id="data_pagamento"
+                                       name="data_pagamento"
+                                       value="{% if dados and dados.data_pagamento %}{{ dados.data_pagamento.strftime('%Y-%m-%d') }}{% endif %}">
+                            </div>
+
+                            <!-- Número do Documento -->
+                            <div class="col-md-3">
+                                <label for="numero_documento" class="form-label">
+                                    <i class="fas fa-file-alt me-1"></i>
+                                    Nº do Documento
+                                </label>
+                                <input type="text"
+                                       class="form-control"
+                                       id="numero_documento"
+                                       name="numero_documento"
+                                       value="{{ (dados.numero_documento or '') if dados else '' }}"
+                                       placeholder="Ex: NF123, Boleto456">
+                            </div>
+
+                            <!-- Forma de Pagamento -->
+                            <div class="col-md-3">
+                                <label for="forma_pagamento" class="form-label">
+                                    <i class="fas fa-credit-card me-1"></i>
+                                    Forma de Pagamento
+                                </label>
+                                <select class="form-select" id="forma_pagamento" name="forma_pagamento">
+                                    <option value="">Selecione</option>
+                                    <option value="dinheiro" {% if dados and dados.forma_pagamento == 'dinheiro' %}selected{% endif %}>Dinheiro</option>
+                                    <option value="cartao_credito" {% if dados and dados.forma_pagamento == 'cartao_credito' %}selected{% endif %}>Cartão de Crédito</option>
+                                    <option value="cartao_debito" {% if dados and dados.forma_pagamento == 'cartao_debito' %}selected{% endif %}>Cartão de Débito</option>
+                                    <option value="transferencia" {% if dados and dados.forma_pagamento == 'transferencia' %}selected{% endif %}>Transferência</option>
+                                    <option value="pix" {% if dados and dados.forma_pagamento == 'pix' %}selected{% endif %}>PIX</option>
+                                    <option value="boleto" {% if dados and dados.forma_pagamento == 'boleto' %}selected{% endif %}>Boleto</option>
+                                    <option value="cheque" {% if dados and dados.forma_pagamento == 'cheque' %}selected{% endif %}>Cheque</option>
+                                </select>
+                            </div>
+
+                            <!-- Cliente -->
+                            <div class="col-md-6">
+                                <label for="cliente_id" class="form-label">
+                                    <i class="fas fa-user me-1"></i>
+                                    Cliente
+                                </label>
+                                <select class="form-select" id="cliente_id" name="cliente_id">
+                                    <option value="">Selecione um cliente</option>
+                                    {% for cliente in clientes %}
+                                    <option value="{{ cliente.id }}" {% if dados and dados.cliente_id == cliente.id %}selected{% endif %}>
+                                        {{ cliente.nome }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <!-- Fornecedor -->
+                            <div class="col-md-6">
+                                <label for="fornecedor_id" class="form-label">
+                                    <i class="fas fa-truck me-1"></i>
+                                    Fornecedor
+                                </label>
+                                <select class="form-select" id="fornecedor_id" name="fornecedor_id">
+                                    <option value="">Selecione um fornecedor</option>
+                                    {% for fornecedor in fornecedores %}
+                                    <option value="{{ fornecedor.id }}" {% if dados and dados.fornecedor_id == fornecedor.id %}selected{% endif %}>
+                                        {{ fornecedor.nome }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <!-- Conta Bancária -->
+                            <div class="col-md-6">
+                                <label for="conta_bancaria_id" class="form-label">
+                                    <i class="fas fa-university me-1"></i>
+                                    Conta Bancária
+                                </label>
+                                <select class="form-select" id="conta_bancaria_id" name="conta_bancaria_id">
+                                    <option value="">Nenhuma</option>
+                                    {% if contas_bancarias %}
+                                    {% for conta in contas_bancarias %}
+                                    <option value="{{ conta.id }}" {% if dados and dados.conta_bancaria_id == conta.id %}selected{% endif %}>
+                                        {{ conta.nome }} - {{ conta.saldo_formatado }}
+                                    </option>
+                                    {% endfor %}
+                                    {% endif %}
+                                </select>
+                                <small class="text-muted">Vincula o lançamento a uma conta bancária</small>
+                            </div>
+
+                            <!-- Centro de Custo -->
+                            <div class="col-md-6">
+                                <label for="centro_custo_id" class="form-label">
+                                    <i class="fas fa-sitemap me-1"></i>
+                                    Centro de Custo
+                                </label>
+                                <select class="form-select" id="centro_custo_id" name="centro_custo_id">
+                                    <option value="">Nenhum</option>
+                                    {% if centros_custo %}
+                                    {% for centro in centros_custo %}
+                                    <option value="{{ centro.id }}" {% if dados and dados.centro_custo_id == centro.id %}selected{% endif %}>
+                                        {{ centro.codigo }} - {{ centro.nome }}
+                                    </option>
+                                    {% endfor %}
+                                    {% endif %}
+                                </select>
+                                <small class="text-muted">Classifica o lançamento por departamento/projeto</small>
+                            </div>
+
+                            <!-- Recorrência -->
+                            <div class="col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input"
+                                           type="checkbox"
+                                           id="recorrente"
+                                           name="recorrente"
+                                           {% if dados and dados.recorrente %}checked{% endif %}>
+                                    <label class="form-check-label" for="recorrente">
+                                        <i class="fas fa-repeat me-1"></i>
+                                        Lançamento Recorrente
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Frequência -->
+                            <div class="col-md-6">
+                                <label for="frequencia" class="form-label">
+                                    <i class="fas fa-clock me-1"></i>
+                                    Frequência
+                                </label>
+                                <select class="form-select" id="frequencia" name="frequencia" disabled>
+                                    <option value="">Selecione a frequência</option>
+                                    <option value="mensal" {% if dados and dados.frequencia == 'mensal' %}selected{% endif %}>Mensal</option>
+                                    <option value="anual" {% if dados and dados.frequencia == 'anual' %}selected{% endif %}>Anual</option>
+                                    <option value="semanal" {% if dados and dados.frequencia == 'semanal' %}selected{% endif %}>Semanal</option>
+                                </select>
+                            </div>
+
+                            <!-- Observações -->
+                            <div class="col-12">
+                                <label for="observacoes" class="form-label">
+                                    <i class="fas fa-comment me-1"></i>
+                                    Observações
+                                </label>
+                                <textarea class="form-control"
+                                          id="observacoes"
+                                          name="observacoes"
+                                          rows="3"
+                                          placeholder="Observações adicionais sobre este lançamento">{{ (dados.observacoes or '') if dados else '' }}</textarea>
+                            </div>
+                        </div>
+
