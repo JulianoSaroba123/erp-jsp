@@ -164,3 +164,35 @@ def test_smart_finance_rollback_integral_e_repeticao(caso_jumirim_ficticio, monk
         assert I.query.count() == antes[1] + 1
         assert HistoricoFinanceiro.query.count() == antes[2] + 1
         assert db.session.get(C, conta).saldo_atual == saldo
+
+
+def test_texto_com_byte_nulo_e_rejeitado():
+    dados = dados_manual()
+    dados['descricao'] = 'Descrição\x00inválida'
+    with pytest.raises(ValueError, match='Descrição'):
+        preparar_lancamento(dados)
+
+
+@pytest.mark.parametrize('banco_pr46', ['sqlite', 'postgres'], indirect=True)
+def test_referencias_invalidas_nao_criam_titulo(caso_jumirim_ficticio):
+    app, ids = caso_jumirim_ficticio
+    with app.app_context():
+        antes = L.query.count()
+        for campo in ('cliente_id', 'fornecedor_id', 'centro_custo_id',
+                      'conta_bancaria_id'):
+            with pytest.raises(ValueError, match='inexistente ou inativo'):
+                criar_lancamento_financeiro(
+                    db.session, dados_manual(**{campo: '2147483647'})
+                )
+            assert not db.session.new
+            assert L.query.count() == antes
+        conta = db.session.get(C, ids['conta'])
+        conta.ativa = False
+        db.session.flush()
+        with pytest.raises(ValueError, match='Conta bancária inexistente ou inativo'):
+            criar_lancamento_financeiro(
+                db.session, dados_manual(conta_bancaria_id=str(conta.id))
+            )
+        assert L.query.count() == antes
+        db.session.rollback()
+        assert db.session.get(C, ids['conta']).ativa
