@@ -1693,8 +1693,11 @@ def smart_finance_revisar():
     descricao_padrao = descricao_bancaria(e) if e else ""
     modo_previa_formulario = request.args.get('visualizar_formulario') == '1'
     dados_formulario_sf, erro_formulario_sf = None, None
+    cadastros_formulario_sf = dict(clientes=[], fornecedores=[], centros_custo=[])
     if modo_previa_formulario and e and not bloqueado and not candidatos:
-        from app.financeiro.smart_finance_formulario_service import montar_dados_formulario_sf
+        from app.financeiro.smart_finance_formulario_service import (
+            montar_dados_formulario_sf, consultar_cadastros_formulario_sf,
+        )
         from app.financeiro.smart_finance_operacao_service import _especial
         if _especial(e.descricao, e.documento):
             erro_formulario_sf = 'Movimento especial: utilize o fluxo existente.'
@@ -1703,14 +1706,16 @@ def smart_finance_revisar():
                 dados_formulario_sf = montar_dados_formulario_sf(
                     e, sugestao, categorias_sf, descricao_padrao=descricao_padrao,
                 )
+                cadastros_formulario_sf = consultar_cadastros_formulario_sf(e, dados_formulario_sf)
             except ValueError as exc:
+                dados_formulario_sf = None
                 erro_formulario_sf = str(exc)
     resposta = make_response(render_template('financeiro/conciliacao_bancaria/smart_finance_revisar.html',
         conta=conta, extrato=e, candidatos=candidatos, sugestao=sugestao, bloqueado=bloqueado,
         fila=fila[:100], pagina=pagina, tem_proxima=len(fila)>100, csrf_smart_finance=token,
         categorias_sf=categorias_sf, descricao_padrao=descricao_padrao,
         modo_previa_formulario=modo_previa_formulario, dados_formulario_sf=dados_formulario_sf,
-        erro_formulario_sf=erro_formulario_sf))
+        erro_formulario_sf=erro_formulario_sf, cadastros_formulario_sf=cadastros_formulario_sf))
     resposta.headers['Cache-Control'] = 'no-store, private'
     return resposta
 
