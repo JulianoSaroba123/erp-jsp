@@ -20,14 +20,36 @@
       <div class="card mb-3"><div class="card-header"><strong>2. Criar lançamento e conciliar</strong></div><div class="card-body">
         {% if candidatos %}<div class="alert alert-warning mb-0">Criação bloqueada enquanto houver título de valor compatível. Revise na conciliação existente.</div>
         {% elif modo_previa_formulario %}
-          <div class="alert alert-info">Prévia do formulário financeiro compartilhado. Somente consulta: nenhum campo será gravado nesta etapa.</div>
+          <div class="alert alert-info">Prévia do formulário financeiro compartilhado. Você pode experimentar as classificações; nenhum campo será gravado nesta etapa.</div>
           {% if dados_formulario_sf %}
-            <fieldset disabled id="sf-formulario-compartilhado-previa">
-              {% with dados=dados_formulario_sf, clientes=[], fornecedores=[], contas_bancarias=[conta], centros_custo=[] %}
+            <fieldset id="sf-formulario-compartilhado-previa">
+              {% with dados=dados_formulario_sf, clientes=cadastros_formulario_sf.clientes, fornecedores=cadastros_formulario_sf.fornecedores, contas_bancarias=[conta], centros_custo=cadastros_formulario_sf.centros_custo, catalogo_formulario=categorias_sf, modo_bancario=true %}
                 {% include "financeiro/_campos_lancamento.html" %}
               {% endwith %}
             </fieldset>
-            <p class="small text-muted mt-3">Clientes, fornecedores, centros de custo e seleção de categorias serão integrados na próxima etapa. As sugestões devem ser conferidas.</p>
+            {% if not categorias_sf %}<div class="alert alert-warning mt-3">Nenhuma categoria disponível para este movimento.</div>{% endif %}
+            {% if dados_formulario_sf.cliente_id or dados_formulario_sf.fornecedor_id %}
+              <p class="small text-muted mt-3">Favorecido sugerido por correspondência exata no cadastro. Confirme a identidade antes de gravar futuramente.</p>
+            {% endif %}
+            <p class="small text-muted mt-3">Dados bancários protegidos. Nenhuma alteração nesta prévia será persistida.</p>
+            <script type="application/json" id="sf-catalogo-compartilhado">{{ categorias_sf|tojson }}</script>
+            <script>
+              (() => {
+                const raiz = document.getElementById('sf-formulario-compartilhado-previa');
+                const cat = raiz.querySelector('#categoria');
+                const sub = raiz.querySelector('#subcategoria');
+                const opcoes = JSON.parse(document.getElementById('sf-catalogo-compartilhado').textContent);
+                function atualizarSubcategorias() {
+                  const anterior = sub.value;
+                  const permitidas = Object.prototype.hasOwnProperty.call(opcoes, cat.value) ? opcoes[cat.value] : [];
+                  sub.replaceChildren(new Option('Sem subcategoria', ''));
+                  permitidas.forEach(nome => sub.add(new Option(nome, nome)));
+                  if (permitidas.includes(anterior)) sub.value = anterior;
+                }
+                cat.addEventListener('change', atualizarSubcategorias);
+                atualizarSubcategorias();
+              })();
+            </script>
           {% else %}
             <div class="alert alert-warning">{{ erro_formulario_sf or 'Prévia indisponível.' }}</div>
           {% endif %}
