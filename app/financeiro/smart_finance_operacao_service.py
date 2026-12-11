@@ -24,6 +24,9 @@ from app.financeiro.bloqueios_os import bloquear_lancamentos_com_os
 from app.financeiro.smart_finance_sugestoes_service import _texto
 from app.financeiro.lancamento_financeiro_service import criar_lancamento_financeiro
 from app.financeiro.catalogo_financeiro_service import consultar_catalogo
+from app.financeiro.smart_finance_formulario_service import (
+    normalizar_campos_formulario_sf, validar_cadastros_gravacao_sf, referencia_bancaria_sf,
+)
 
 
 def _hash(obj):
@@ -159,13 +162,22 @@ def descricao_bancaria(e):
 
 
 def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=None,
-                      descricao='', categoria='', subcategoria='', conferido=False):
+                      descricao='', categoria='', subcategoria='', conferido=False,
+                      campos_formulario=None):
     """Conciliação integral de um extrato, com commit único e repetição segura."""
     try:
         _id(extrato_id)
         usuario = _limpo(usuario, 100, True)
         if conferido is not True or acao not in ('vincular', 'criar'):
             raise ConciliacaoInvalida('Confirme a revisão e selecione uma ação.')
+        campos_v11 = None
+        if campos_formulario is not None:
+            if acao != 'criar':
+                raise ConciliacaoInvalida('Campos do formulário não se aplicam a título existente.')
+            try:
+                campos_v11 = normalizar_campos_formulario_sf(campos_formulario)
+            except ValueError as exc:
+                raise ConciliacaoInvalida(str(exc)) from exc
         if acao == 'vincular':
             _id(lancamento_id)
             descricao = categoria = subcategoria = ''
@@ -177,8 +189,12 @@ def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=No
             subcategoria = _limpo(subcategoria, 100)
             if _especial(categoria, subcategoria):
                 raise ConciliacaoInvalida('Transferências, estornos e reembolsos exigem o fluxo específico.')
-        chave = _hash([extrato_id, assinatura, usuario, acao, lancamento_id, descricao, categoria, subcategoria])
-        nota = f'Smart Finance V1 | aprovação {chave}'
+        prova = [extrato_id, assinatura, usuario, acao, lancamento_id, descricao, categoria, subcategoria]
+        if campos_v11 is not None:
+            prova.extend(['V1.1', campos_v11])
+        chave = _hash(prova)
+        versao = 'V1.1' if campos_v11 is not None else 'V1'
+        nota = f'Smart Finance {versao} | aprovação {chave}'
         e = E.query.filter_by(id=extrato_id, ativo=True).populate_existing().with_for_update().one_or_none()
         if e is None or assinatura_extrato(e) != assinatura:
             raise ConciliacaoInvalida('Movimento inexistente ou alterado. Atualize a revisão.')
@@ -208,15 +224,23 @@ def aprovar_movimento(extrato_id, usuario, *, assinatura, acao, lancamento_id=No
                 raise ConciliacaoInvalida('Existe título de valor compatível. Confira antes de criar.')
             opcoes = categorias_aprovacao(e)
             try:
+                dados = dict(descricao=descricao, categoria=categoria, subcategoria=subcategoria)
+                if campos_v11 is not None:
+                    validar_cadastros_gravacao_sf(db.session, campos_v11)
+                    dados.update(campos_v11)
+                    referencia = referencia_bancaria_sf(e)
+                    observacao = dados.pop('observacoes')
+                    # A referência real permanece mesmo que o usuário apague ou altere a sugestão.
+                    dados['observacoes'] = observacao if (observacao == referencia or observacao.startswith(referencia + '\n')) else '\n'.join(x for x in (observacao, referencia) if x)
                 l = criar_lancamento_financeiro(
                     db.session,
-                    dict(descricao=descricao, categoria=categoria, subcategoria=subcategoria),
+                    dados,
                     extrato=e, usuario=usuario, catalogo=opcoes,
                     observacao_auditoria=nota,
                 )
             except ValueError as exc:
                 raise ConciliacaoInvalida(
-                    f'Selecione categoria e subcategoria válidas para este movimento. {exc}'
+                    f'Dados financeiros inválidos: {exc}'
                 ) from exc
             anterior = None
             comercial = False
