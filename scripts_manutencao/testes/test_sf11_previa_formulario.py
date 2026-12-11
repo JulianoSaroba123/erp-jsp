@@ -10,7 +10,11 @@ from app.financeiro.financeiro_model import (
     ContaBancaria as C, ExtratoBancario as E, LancamentoFinanceiro as L,
     ConciliacaoBancariaItem as I, HistoricoFinanceiro,
 )
-from app.financeiro.smart_finance_formulario_service import montar_dados_formulario_sf
+from app.financeiro.smart_finance_formulario_service import montar_dados_formulario_sf, sugerir_favorecido
+from app.cliente.cliente_model import Cliente
+from app.fornecedor.fornecedor_model import Fornecedor
+from app.financeiro.financeiro_model import CentroCusto
+from scripts_manutencao.testes.test_sf11_formulario_compartilhado import Formulario
 from scripts_manutencao.testes.test_pr46_os_recebimento import banco_pr46, caso_jumirim_ficticio
 from scripts_manutencao.testes.test_smart_finance_previa_ui import login, PATH
 from scripts_manutencao.testes.test_smart_finance_sugestoes import historico
@@ -87,6 +91,12 @@ def test_previa_http_sem_gravacao_e_prioridade_do_titulo(caso_jumirim_ficticio):
     conta = ids['conta']
     with app.app_context():
         historico(conta, 'Posto Skay', 'Combustível')
+        fornecedor = Fornecedor(nome='Posto Skay', ativo=True, status='Ativo')
+        bloqueado = Fornecedor(nome='Fornecedor bloqueado SF11', ativo=True, status='Bloqueado')
+        cliente = Cliente(nome='Cliente SF11 ativo', ativo=True, status='ativo')
+        centro = CentroCusto(codigo='SF11-C', nome='Centro SF11 ativo', ativo=True)
+        inativo = CentroCusto(codigo='SF11-I', nome='Centro SF11 inativo', ativo=False)
+        db.session.add_all([fornecedor, bloqueado, cliente, centro, inativo])
         e = E(conta_bancaria_id=conta, data_movimento=date(2026, 12, 5),
               descricao='Pix enviado', documento='Posto Skay', valor=Decimal('21.00'),
               tipo_movimento='debito', ativo=True, conciliado=False)
@@ -94,7 +104,7 @@ def test_previa_http_sem_gravacao_e_prioridade_do_titulo(caso_jumirim_ficticio):
               descricao='Estorno', valor=Decimal('22.00'), tipo_movimento='credito',
               ativo=True, conciliado=False)
         db.session.add_all([e, especial]); db.session.commit()
-        eid, sid = e.id, especial.id
+        eid, sid, fid = e.id, especial.id, fornecedor.id
         def estado():
             return (L.query.count(), E.query.count(), I.query.count(),
                     HistoricoFinanceiro.query.count(), db.session.get(C, conta).saldo_atual)
@@ -115,7 +125,23 @@ def test_previa_http_sem_gravacao_e_prioridade_do_titulo(caso_jumirim_ficticio):
             r = client.get(url + '&visualizar_formulario=1')
             html = r.get_data(as_text=True)
             assert r.status_code == 200 and 'no-store' in r.headers['Cache-Control']
-            assert '<fieldset disabled id="sf-formulario-compartilhado-previa">' in html
+            assert '<fieldset id="sf-formulario-compartilhado-previa">' in html
+            trecho = html.split('<fieldset id="sf-formulario-compartilhado-previa">', 1)[1].split('</fieldset>', 1)[0]
+            f = Formulario(trecho)
+            assert not f.forms
+            assert f.selecionados['categoria'] == 'Combustível'
+            assert f.selecionados['subcategoria'] == 'Teste'
+            assert f.selecionados['fornecedor_id'] == str(fid)
+            assert 'cliente_id' not in f.selecionados
+            assert 'Cliente SF11 ativo' in trecho and 'Centro SF11 ativo' in trecho
+            assert 'Fornecedor bloqueado SF11' not in trecho and 'Centro SF11 inativo' not in trecho
+            for nome in ('tipo', 'valor', 'status', 'data_lancamento', 'data_pagamento',
+                         'conta_bancaria_id', 'recorrente', 'valor_original', 'juros', 'multa', 'desconto'):
+                assert 'disabled' in f.campos[nome]
+            for nome in ('categoria', 'subcategoria', 'descricao', 'forma_pagamento',
+                         'fornecedor_id', 'cliente_id', 'centro_custo_id', 'data_vencimento'):
+                assert 'disabled' not in f.campos[nome]
+            assert 'sf-catalogo-compartilhado' in html
             assert 'R$ 21,00' in html and 'Combustível' in html
             assert 'Pix enviado - Posto Skay' in html
             assert f'Referência bancária: extrato #{eid}' in html
@@ -142,3 +168,38 @@ def test_previa_http_sem_gravacao_e_prioridade_do_titulo(caso_jumirim_ficticio):
         assert estado() == antes and not db.session.get(E, eid).conciliado
         app.config['SMART_FINANCE_APROVACAO_UI'] = False
         assert client.get(url + '&visualizar_formulario=1').status_code == 403
+
+
+def cadastro(id=1, **mudancas):
+    campos = dict(id=id, nome='Posto Skay', nome_fantasia='Posto Teste',
+                  razao_social='Empresa Teste Ltda', cpf_cnpj='123.456.789-09',
+                  cnpj_cpf='123.456.789-09', ativo=True, status='Ativo')
+    campos.update(mudancas)
+    return SimpleNamespace(**campos)
+
+
+@pytest.mark.parametrize('documento,cliente,esperado', [
+    (' POSTO  SKAY ', False, 1),
+    ('Posto Teste', False, 1),
+    ('Empresa Teste Ltda', True, 1),
+    ('12345678909', True, 1),
+    ('123.456.789-09', False, 1),
+    ('Skay', False, None),
+    ('Posto', False, None),
+    ('Posto Skay Ltda', False, None),
+    ('Pósto Skay', False, None),
+    ('', True, None),
+    ('123***78909', True, None),
+])
+def test_identidade_exata_sem_aproximacao(documento, cliente, esperado):
+    assert sugerir_favorecido(documento, [cadastro()], cliente=cliente) == esperado
+
+
+@pytest.mark.parametrize('registros', [
+    [cadastro(ativo=False)],
+    [cadastro(status='bloqueado')],
+    [cadastro(), cadastro(2)],
+    [cadastro(), cadastro(2, ativo=False)],
+])
+def test_identidade_ambigua_ou_indisponivel_sem_sugestao(registros):
+    assert sugerir_favorecido('Posto Skay', registros, cliente=False) is None
